@@ -87,22 +87,23 @@ struct Gallery: View {
                 Text(String(format: Tx.t("photos"), model.rows.count)).foregroundStyle(.secondary)
                 Spacer()
                 Button(Tx.t(model.selection.isEmpty ? "selectAll" : "selectNone")) {
-                    model.selection = model.selection.isEmpty ? Set(model.rows.map(\.id)) : []
+                    if model.selection.isEmpty { model.chooseAll() } else { model.selection = [] }
                 }
-                .disabled(model.phase != .ready)
+                .disabled(model.phase != .ready || model.selection.isEmpty && !model.canChooseAll)
                 if model.phase == .idle {
                     Button(Tx.t("connect")) { Task { await model.connect() } }
                 } else {
                     Button(Tx.t("disconnect")) { Task { await model.disconnect() } }.disabled(model.phase != .ready)
                 }
             }
-            .padding(12)
+            .padding([.horizontal, .top], 12).padding(.bottom, 6)
+            Kinds(model: model).padding(.horizontal, 12).padding(.bottom, 8)
             if model.rows.isEmpty && model.phase == .ready {
                 Text(Tx.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
-                    ForEach(model.rows) { r in
+                    ForEach(model.shown) { r in
                         Cell(row: r, chosen: model.selection.contains(r.id)).onTapGesture { toggle(r.id) }
                             .onAppear { model.seen(r.id) }.onDisappear { model.gone(r.id) }
                     }
@@ -115,6 +116,26 @@ struct Gallery: View {
     private func toggle(_ id: UInt32) {
         guard model.phase == .ready else { return }
         if model.selection.remove(id) == nil { model.selection.insert(id) }
+    }
+}
+
+/// Which kinds of file are seen. What is hidden is not chosen, nor copied with «Copy new».
+struct Kinds: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(Tx.t("see")).foregroundStyle(.secondary)
+            ForEach(Item.Kind.allCases.filter { $0 != .heif || model.count($0) > 0 }, id: \.self) { k in
+                Toggle(isOn: Binding(get: { !model.hidden.contains(k) }, set: { model.show(k, $0) })) {
+                    Text("\(k == .film ? Tx.t("films") : k.rawValue) \(model.count(k))").monospacedDigit()
+                }
+                .toggleStyle(.checkbox)
+            }
+            Spacer()
+        }
+        .font(.callout)
+        .disabled(model.phase == .copying)
     }
 }
 

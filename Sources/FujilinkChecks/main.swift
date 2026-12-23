@@ -339,6 +339,26 @@ do {
             }
         }
     }
+    // which kinds of file each way of opening the card gives, with a camera whose current gallery leaves the RAFs out
+    for g in Order.Gallery.allCases {
+        b = .init(); b.currentHidesRaw = true
+        let c = SimulatedCamera(files: SampleCard.files(24), behaviour: b)!
+        var s = CameraSession.Settings()
+        (s.host, s.port, s.settle, s.gallery) = ("127.0.0.1", c.port, 0.01, g)
+        let session = CameraSession(settings: s, log: SessionLog(folder: nil))
+        let o = Swift.Result { try session.open(); return try session.offer(looking: 24) }
+        session.close()
+        guard case let .success(o) = o else { check(false, "what gallery \(g) offers: \(o)"); continue }
+        let raws = o.seen.filter { $0.what.contains(".RAF") }.count, hides = g == .current
+        check(o.listed == (hides ? 21 : 24) && o.onTheCard == 24 && o.plainList == 24 && raws == 3 && o.raw != nil,
+              "what gallery \(g) offers: \(o.listed) of \(o.onTheCard), plain \(String(describing: o.plainList)), \(raws) RAF")
+        check(c.violations.isEmpty && Set(o.seen.map(\.handle)).count == o.seen.count, "asking what gallery \(g) offers: \(c.violations)")
+    }
+    // the kind, by the name
+    for (n, k) in [("DSCF0001.JPG", Item.Kind.jpeg), ("a.raf", .raw), ("DSCF0002.MOV", .film), ("DSCF0002.mp4", .film), ("DSCF0003.HIF", .heif), ("photo-7", .jpeg)] {
+        let i = Item(handle: 1, info: [UInt8](repeating: 0, count: 52) + Wire.string(n) + [0, 0, 0, 0], realSize: false)
+        check(i?.kind == k, "\(n) is \(String(describing: i?.kind)), not \(k)")
+    }
     // an empty card
     let empty = visit(card: [:])
     check(empty.error == nil && empty.session.handles.isEmpty && empty.camera.politeEnds == 1, "empty card: \(String(describing: empty.error))")

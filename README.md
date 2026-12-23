@@ -34,7 +34,8 @@ macOS 13 or later, Apple Silicon or Intel.
 3. In Fujilink: **Connect**, and OK on the camera if it asks.
 
 Choose photos and press **Copy**, or press **Copy new** for everything that is not on the Mac yet. They go to
-`Pictures/Fujilink`, all together and with the camera's names. A photo is checked before it gets its name, and nothing on the
+`Pictures/Fujilink`, all together and with the camera's names. The boxes **JPEG**, **RAF** and **Films** show or hide each kind;
+what is hidden is neither chosen nor copied. A photo is checked before it gets its name, and nothing on the
 Mac is ever replaced.
 
 The camera's numbers go back to 0001 after 9999. When a different photo has a name that is already taken, its date is added:

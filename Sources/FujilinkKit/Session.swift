@@ -17,6 +17,17 @@ public struct Item: Equatable, Sendable, Identifiable {
             && a.orientation == b.orientation
     }
 
+    /// By the name, which is what its owner sees: some cameras say that everything is a JPEG.
+    public enum Kind: String, CaseIterable, Sendable { case jpeg = "JPEG", heif = "HEIF", raw = "RAF", film }
+    public var kind: Kind {
+        switch (name as NSString).pathExtension.uppercased() {
+        case "RAF": return .raw
+        case "MOV", "MP4", "AVI": return .film
+        case "HIF", "HEIF", "HEIC": return .heif
+        default: return .jpeg
+        }
+    }
+
     /// Reads the camera's description of a file (PTP's ObjectInfo). Nil if it is cut short.
     init?(handle: UInt32, info b: [UInt8], realSize: Bool) {
         var i = 52
@@ -119,6 +130,43 @@ public final class CameraSession: @unchecked Sendable {
             out.append((String(format: "%@ %04X", "\(p)", p.rawValue), try value(p)))
         }
         return out
+    }
+
+    /// What one way of opening the card shows: for finding out which one gives the RAF files of a camera.
+    public struct Offer: Sendable {
+        /// The files it lists, those the camera says that there are, and those of the plain list (nil: it says no).
+        public var listed = 0, onTheCard: UInt32 = 0, plainList: Int?
+        /// What was looked at: the camera's number, its name and the kind it says it is (3801 a JPEG, B103 a RAF), or why not.
+        public var seen: [(handle: UInt32, what: String)] = []
+        /// The first RAF, if there is one among them.
+        public var raw: Item?
+    }
+
+    /// Looks at both ends of the list, and at numbers that the list leaves out, if the camera says that there are more files. It
+    /// only uses the orders of any session. Call it after `open`.
+    public func offer(looking n: Int = 12) throws -> Offer {
+        try news()
+        var o = Offer(listed: handles.count, onTheCard: known[0xD222] ?? 0)
+        do { o.plainList = Self.list(try send(.handles, timeout: settings.pieceTimeout))?.count } catch let e as LinkError where !e.endsTheConnection { log.write("the plain list: \(e)") }
+        var ask = Array(handles.prefix(n)) + handles.suffix(n)
+        // the files of the card are numbered from 1: those that the list leaves out
+        if o.onTheCard > 0, o.onTheCard < 100_000 {
+            let listed = Set(handles), out = (1...o.onTheCard).filter { !listed.contains($0) }
+            ask += out.prefix(4) + out.dropFirst(out.count / 2).prefix(2) + out.suffix(2)
+        }
+        var done = Set<UInt32>()
+        for h in ask where done.insert(h).inserted {
+            if stop.isSet { throw LinkError.cancelled }
+            do {
+                try setWholePhotos(false)
+                try setRealSizes(false)
+                let b = try send(.info(h), timeout: settings.answerTimeout)
+                guard let item = Item(handle: h, info: b, realSize: false) else { o.seen.append((h, "\(b.count) bytes")); continue }
+                o.seen.append((h, String(format: "%@ %04X", item.name, Wire.u16(b, 4))))
+                if o.raw == nil, item.name.uppercased().hasSuffix(".RAF") { o.raw = item }
+            } catch let e as LinkError where !e.endsTheConnection { o.seen.append((h, "\(e)")) }
+        }
+        return o
     }
 
     public func open(progress: (Step) -> Void = { _ in }) throws {

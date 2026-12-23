@@ -8,6 +8,8 @@ func usage() -> Never {
     usage: fujilink-cli look                      introduces itself, reads what the camera says of itself, and leaves
            fujilink-cli list                      what is on the card
            fujilink-cli copy FOLDER [NAME ...]    copies what is not in FOLDER yet, or only those names
+           fujilink-cli kinds FOLDER              which kinds of file the camera gives, opening the card in this way (see
+                                                  --gallery), and the first RAF, if there is one, copied to FOLDER
       --simulate      a simulated camera instead of a real one
       --gallery N     20, 11 or 2: which way of opening the gallery, instead of the one the camera's versions say
     Every session leaves its log in \(SessionLog.defaultFolder.path)
@@ -29,7 +31,7 @@ if let i = args.firstIndex(of: "--gallery") {
     settings.gallery = g
     args.removeSubrange(i...i + 1)
 }
-guard let what = args.first, ["look", "list", "copy"].contains(what), what != "copy" || args.count > 1 else { usage() }
+guard let what = args.first, ["look", "list", "copy", "kinds"].contains(what), !["copy", "kinds"].contains(what) || args.count > 1 else { usage() }
 
 let log = SessionLog(folder: SessionLog.defaultFolder)
 let session = CameraSession(settings: settings, log: log)
@@ -51,6 +53,18 @@ do {
             print(n.padding(toLength: 32, withPad: " ", startingAt: 0),
                   n == "camera" ? String(decoding: v ?? [], as: UTF8.self) : v.map { $0.map { String(format: "%02X", $0) }.joined(separator: " ") } ?? "the camera does not have it")
         }
+    } else if what == "kinds" {
+        try session.open(progress: tell)
+        let o = try session.offer()
+        print("\(session.cameraName), gallery \(session.gallery?.rawValue ?? 0): lists \(o.listed), plain list \(o.plainList.map(String.init) ?? "no"), on the card \(o.onTheCard)")
+        for s in o.seen { print("  \(s.handle)  \(s.what)") }
+        if let raw = o.raw {
+            print("its miniature: \(try session.glance(raw.handle).thumbnail.map { "\($0.count) bytes" } ?? "none")")
+            let item = try session.info(raw.handle), t0 = Date()
+            print("RAF: \(item.name), \(item.size ?? 0) bytes")
+            print("  \(try Copier(folder: URL(fileURLWithPath: args[1])).copy(item, from: session)) in \(String(format: "%.1f", -t0.timeIntervalSinceNow)) s")
+        } else { print("no RAF among them") }
+        session.close()
     } else {
         try session.open(progress: tell)
         print("\(session.cameraName): \(session.handles.count) files")

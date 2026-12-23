@@ -71,7 +71,24 @@ public final class LinkModel: ObservableObject {
     public var listed: Bool { told == rows.count }
     /// How many files the camera has told of.
     public var told: Int { rows.reduce(0) { $0 + ($1.item == nil ? 0 : 1) } }
-    public var newOnes: [UInt32] { rows.filter { !$0.already }.map(\.id) }
+    /// What can be seen and is not on the Mac.
+    public var newOnes: [UInt32] { shown.filter { !$0.already }.map(\.id) }
+
+    /// The kinds of file that the person has hidden.
+    @Published public private(set) var hidden: Set<Item.Kind> = []
+    /// What is seen: everything but the hidden kinds. A file the camera has not told of yet keeps its place until it is known.
+    public var shown: [Row] { hidden.isEmpty ? rows : rows.filter { $0.item.map { !hidden.contains($0.kind) } ?? true } }
+    public func count(_ k: Item.Kind) -> Int { rows.reduce(0) { $0 + ($1.item?.kind == k ? 1 : 0) } }
+    /// What is hidden is not chosen either: nothing is copied without being seen.
+    public func show(_ k: Item.Kind, _ on: Bool) {
+        if on { hidden.remove(k) } else {
+            hidden.insert(k)
+            selection.subtract(rows.filter { $0.item?.kind == k }.map(\.id))
+        }
+    }
+    /// With a kind hidden, not until the whole card is known: it would choose files of that kind.
+    public var canChooseAll: Bool { hidden.isEmpty || listed }
+    public func chooseAll() { if canChooseAll { selection = Set(shown.map(\.id)) } }
 
     public func lookAtNetwork() { let m = Network.mayBeOnCamera; if m != mayBeOnCamera { mayBeOnCamera = m } }
 

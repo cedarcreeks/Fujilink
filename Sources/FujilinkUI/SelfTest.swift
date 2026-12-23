@@ -86,6 +86,24 @@ public enum SelfTest {
         let dates = m.rows.compactMap { $0.item?.taken }
         step("newest first", dates.count == 24 && dates == dates.sorted(by: >) && m.rows.first?.id == 1)
 
+        // by kind: what is hidden is neither seen, nor chosen, nor new
+        let films = m.rows.filter { $0.item?.kind == .film }.map(\.id), raws = m.rows.filter { $0.item?.kind == .raw }.map(\.id)
+        m.chooseAll()
+        let every = m.selection.count
+        m.show(.jpeg, false)
+        let left1 = Set(m.shown.map(\.id)), chosen1 = m.selection
+        m.folder = usual
+        await picture("4b_without_jpeg")
+        m.folder = copies
+        m.show(.film, false)
+        m.selection = []
+        m.chooseAll()
+        let chosen2 = m.selection, new2 = Set(m.newOnes)
+        for k in Item.Kind.allCases { m.show(k, true) }
+        step("shows and hides by kind", every == 24 && films.count == 1 && raws.count == 3 && m.count(.jpeg) == 20
+             && left1 == Set(films + raws) && chosen1 == left1 && chosen2 == Set(raws) && new2 == Set(raws) && m.shown.count == 24,
+             ["all": every, "without JPEG": left1.count, "still chosen": chosen1.count, "only RAF": chosen2.count, "new": new2.count, "again": m.shown.count])
+
         // some, chosen by hand
         m.selection = Set(m.rows.prefix(5).map(\.id))
         m.folder = usual
@@ -131,6 +149,12 @@ public enum SelfTest {
         m.settings.port = cam.port
         await m.connect()
         var from = Date()
+        // half told of: hiding a kind takes away only what is known to be of it, and nothing can be chosen blindly
+        m.show(.film, false)
+        m.chooseAll()
+        step("a kind is hidden before knowing the whole card", m.shown.count == m.rows.count && !m.listed && m.selection.isEmpty && !m.canChooseAll,
+             ["shown": m.shown.count, "chosen": m.selection.count])
+        m.show(.film, true)
         let top = m.rows.prefix(12).map(\.id), end = m.rows.suffix(12).map(\.id)
         func here(_ ids: [UInt32]) -> Bool { m.rows.allSatisfy { !ids.contains($0.id) || $0.thumbnail != nil } }
         let first = await until(12) { here(top) }, firstTook = -from.timeIntervalSinceNow

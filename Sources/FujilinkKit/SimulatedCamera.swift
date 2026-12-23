@@ -22,6 +22,8 @@ public final class SimulatedCamera: @unchecked Sendable {
         public var refusesGalleries: Set<UInt16> = []
         /// The gallery's list begins with the oldest file. An X-T30 II begins with the newest.
         public var listsOldestFirst = false
+        /// The current gallery leaves the RAF files out, though it counts them: what an X-T30 II seems to do.
+        public var currentHidesRaw = false
         /// «I cannot list the files».
         public var refusesHandles = false
         public var busyGreetings = 0
@@ -186,10 +188,12 @@ public final class SimulatedCamera: @unchecked Sendable {
                     waits -= 1
                     let e: [(UInt16, UInt32)] = [(0xDF00, state), (0xD220, 1), (0xD222, UInt32(files.count))]
                     say(0x2001, Wire.join(Wire.bytes(UInt16(e.count)), e.flatMap { Wire.join(Wire.bytes($0.0), Wire.bytes($0.1)) }))
-                case 0xD222, 0xD620: say(0x2001, Wire.bytes(UInt32(files.count)))
-                case 0xD621:
-                    let newest = files.keys.sorted { (files[$0]!.date, $0) > (files[$1]!.date, $1) }
-                    say(0x2001, Wire.bytes(UInt32(files.count)) + (how.listsOldestFirst ? newest.reversed() : newest).flatMap { Wire.bytes($0) })
+                case 0xD222: say(0x2001, Wire.bytes(UInt32(files.count)))
+                case 0xD620, 0xD621:
+                    let listed = files.filter { !how.currentHidesRaw || !$0.value.name.hasSuffix("RAF") }.keys
+                    if p[0] == 0xD620 { say(0x2001, Wire.bytes(UInt32(listed.count))); continue }
+                    let newest = listed.sorted { (files[$0]!.date, $0) > (files[$1]!.date, $1) }
+                    say(0x2001, Wire.bytes(UInt32(newest.count)) + (how.listsOldestFirst ? newest.reversed() : newest).flatMap { Wire.bytes($0) })
                 case 0xD22B: say(0x2001, Wire.bytes(UInt32(0)))
                 case 0xDF21, 0xDF22, 0xDF25: say(0x2001, Wire.bytes(UInt32(4)))
                 case 0xDF24: if let v = how.remoteVersion { say(0x2001, Wire.bytes(v)) } else { say(0x200A) }
