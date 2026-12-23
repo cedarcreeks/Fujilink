@@ -327,8 +327,9 @@ public enum Network {
     /// Whether `host` is on the network of this address, by its mask. An X-T30 II, which is 192.168.0.1, gives the Mac a different
     /// address each time (192.168.16.2, 192.168.84.2…) with the mask 255.255.0.0: the first three numbers say nothing.
     static func reaches(_ host: String, from address: String, mask: String) -> Bool {
-        let n = [host, address, mask].map { UInt32(bigEndian: inet_addr($0)) }
-        return n[2] != 0 && n[0] & n[2] == n[1] & n[2]
+        func number(_ s: String) -> UInt32 { UInt32(bigEndian: inet_addr(s)) }
+        let m = number(mask)
+        return m != 0 && number(host) & m == number(address) & m
     }
 
     /// The interface whose network has `host` in it; nil if there is none.
