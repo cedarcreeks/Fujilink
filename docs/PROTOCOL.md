@@ -62,5 +62,8 @@ First tests, on 23 December 2026: an X-T30 II with 587 files. It connected, show
   the 363 after them are refused: `200F`, access denied, for the eight asked for between 589 and 951, in the current gallery and in the one
   of earlier cameras (`DF01` = 11, twelve asked for), and also with the switches as for copying. A number past the end, 952, gets
   another answer: `2009`, no such file. With `DF01` = 2 the card opens and every number asked for gets `2009`. Its list of files
-  (`1007`) is not available in any of the three. So this camera keeps its RAFs in this mode, and no order here changes it.
+  (`1007`) is not available in any of the three. Asking for the
+  content itself, without its details or with those of a JPEG before it, gets `200F` too, and its miniature `2010`, there is none
+  (number 589, two more sessions, galleries 20 and 11; a JPEG asked for in the same way arrives). So this camera keeps its RAFs in this mode,
+  and no order here changes it.
 - It gives the Mac a different address each time (192.168.16.2, 192.168.84.2…), with the mask 255.255.0.0.
