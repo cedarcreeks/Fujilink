@@ -3,6 +3,7 @@
 <img src="brand/icon_1024.png" width="120" alt="Fujilink's icon: a fish on a plaque, sending a signal">
 
 [![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
+[![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=555)](https://github.com/cedarcreeks/Fujilink/releases)
 
 Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi. What XApp does on a phone.
 
