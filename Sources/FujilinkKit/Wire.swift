@@ -14,11 +14,18 @@ public enum Wire {
         [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24)]
     }
 
+    /// The pieces one after another. A long sum of them (`a + b + c + …`) says the same and older compilers give up on it.
+    public static func join(_ parts: [UInt8]...) -> [UInt8] {
+        var all: [UInt8] = []
+        for part in parts { all += part }
+        return all
+    }
+
     public enum Kind: UInt16 { case command = 1, data = 2, response = 3 }
     public static let headerLength = 12
 
     public static func container(_ kind: Kind, code: UInt16, transaction: UInt32, content: [UInt8] = []) -> [UInt8] {
-        bytes(UInt32(headerLength + content.count)) + bytes(kind.rawValue) + bytes(code) + bytes(transaction) + content
+        join(bytes(UInt32(headerLength + content.count)), bytes(kind.rawValue), bytes(code), bytes(transaction), content)
     }
 
     /// PTP string: a count of UTF-16 units (the closing zero included), then the units. Empty is a single 0.

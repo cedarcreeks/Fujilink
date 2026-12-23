@@ -134,10 +134,10 @@ public final class SimulatedCamera: @unchecked Sendable {
             guard Wire.u32(g, 0) == 82, Wire.u32(g, 4) == 1, Wire.u32(g, 8) == 0x8F53_E4F2 else { return broken("not a greeting: \(Wire.hex(g))") }
             if busy > 0 {
                 busy -= 1
-                write(fd, Wire.bytes(UInt32(12)) + Wire.bytes(UInt32(5)) + Wire.bytes(UInt32(0x2019)))
+                write(fd, Wire.join(Wire.bytes(UInt32(12)), Wire.bytes(UInt32(5)), Wire.bytes(UInt32(0x2019))))
                 continue
             }
-            var ack = Wire.bytes(UInt32(68)) + Wire.bytes(UInt32(2)) + Wire.bytes(UInt32(0)) + [UInt8](repeating: 0x5A, count: 16)
+            var ack = Wire.join(Wire.bytes(UInt32(68)), Wire.bytes(UInt32(2)), Wire.bytes(UInt32(0)), [UInt8](repeating: 0x5A, count: 16))
             ack += name.utf16.prefix(19).flatMap { Wire.bytes($0) }
             write(fd, ack + [UInt8](repeating: 0, count: 68 - ack.count))
             break
@@ -162,7 +162,7 @@ public final class SimulatedCamera: @unchecked Sendable {
             if how.pause > 0 { usleep(UInt32(how.pause * 1_000_000)) }
             if how.silentTo == code { continue }
             func say(_ r: UInt16 = 0x2001, _ content: [UInt8]? = nil, tid t: UInt32? = nil) {
-                if let a = how.absurdLength, content != nil { return write(fd, Wire.bytes(a) + [2, 0] + Wire.bytes(code) + Wire.bytes(tid)) }
+                if let a = how.absurdLength, content != nil { return write(fd, Wire.join(Wire.bytes(a), [2, 0], Wire.bytes(code), Wire.bytes(tid))) }
                 write(fd, (content.map { Wire.container(.data, code: code, transaction: t ?? tid, content: $0) } ?? [])
                     + Wire.container(.response, code: r, transaction: t ?? tid))
             }
@@ -179,7 +179,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                     let state = waits > 0 ? 0 : how.state
                     waits -= 1
                     let e: [(UInt16, UInt32)] = [(0xDF00, state), (0xD220, 1), (0xD222, UInt32(files.count))]
-                    say(0x2001, Wire.bytes(UInt16(e.count)) + e.flatMap { Wire.bytes($0.0) + Wire.bytes($0.1) })
+                    say(0x2001, Wire.join(Wire.bytes(UInt16(e.count)), e.flatMap { Wire.join(Wire.bytes($0.0), Wire.bytes($0.1)) }))
                 case 0xD222, 0xD620: say(0x2001, Wire.bytes(UInt32(files.count)))
                 case 0xD621:
                     // newest first is not promised
@@ -213,9 +213,9 @@ public final class SimulatedCamera: @unchecked Sendable {
                 guard gallery != 0, let f = files[p.first ?? 0] else { say(0x2009); continue }
                 primed = p[0]
                 let size = real == 1 ? UInt32(served(f, gallery: gallery, whole: whole).count) : 0x19000
-                var b = Wire.bytes(UInt32(0x10001)) + Wire.bytes(UInt16(0x3801)) + Wire.bytes(UInt16(0)) + Wire.bytes(size)
-                b += Wire.bytes(UInt16(0x3801)) + Wire.bytes(UInt32(f.thumbnail.count)) + Wire.bytes(UInt32(160)) + Wire.bytes(UInt32(120))
-                b += Wire.bytes(f.width) + Wire.bytes(f.height) + [UInt8](repeating: 0, count: 18) + Wire.string(f.name) + Wire.string(f.date) + [0, 0]
+                var b = Wire.join(Wire.bytes(UInt32(0x10001)), Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt16(0)), Wire.bytes(size))
+                b += Wire.join(Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt32(f.thumbnail.count)), Wire.bytes(UInt32(160)), Wire.bytes(UInt32(120)))
+                b += Wire.join(Wire.bytes(f.width), Wire.bytes(f.height), [UInt8](repeating: 0, count: 18), Wire.string(f.name), Wire.string(f.date), [0, 0])
                 if how.misplacesLength { b.replaceSubrange(8..<17, with: Wire.bytes(UInt32(0x10_0000)) + [0] + Wire.bytes(size)) }
                 say(0x2001, b)
             case 0x100A:

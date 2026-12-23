@@ -36,7 +36,7 @@ public enum SampleCard {
         let head = 0x94, notes = 100
         var b = Array("FUJIFILMCCD-RAW 0201FF000000".utf8)
         b += [UInt8](repeating: 0, count: 0x54 - b.count)
-        b += be(head) + be(preview.count) + be(head + preview.count) + be(notes) + be(head + preview.count + notes) + be(sensor.count)
+        for n in [head, preview.count, head + preview.count, notes, head + preview.count + notes, sensor.count] { b += be(n) }
         b += [UInt8](repeating: 0, count: head - b.count)
         return b + preview + [UInt8](repeating: 9, count: notes) + sensor
     }
