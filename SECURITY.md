@@ -27,5 +27,6 @@ the files, and the camera's model.
 
 - Older cameras' Wi-Fi has no password: while it is on, someone near could join it and see the photos, with Fujilink or without it.
   Turn it off when you finish.
-- The app is not notarized by Apple yet, so macOS cannot tell you who built it. Until it is, build it yourself from this code.
+- The app is not notarized by Apple yet, so macOS cannot tell you who built it. Until it is, compare the
+  download's SHA-256 with the one in its release, or build it yourself from this code.
 - The program in the terminal (`fujilink-cli`) does not run in the sandbox: it can write wherever you can.

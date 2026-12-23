@@ -13,9 +13,19 @@ separate list checks it again ([what it says to the camera](docs/PROTOCOL.md)). 
 account and never goes to the internet ([security](SECURITY.md)).
 
 > **0.1, tried with one real camera**, an X-T30 II: photos and films arrive whole, at 2.7 MB/s (8 s a photo), which is what the
-> camera's Wi-Fi gives. There is no download yet: for now, it is built from here.
+> camera's Wi-Fi gives.
 
 <img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
+
+## Install
+
+macOS 13 or later, Apple Silicon or Intel.
+
+1. Download [**Fujilink.dmg**](https://github.com/cedarcreeks/Fujilink/releases/latest/download/Fujilink.dmg), open it and drag
+   **Fujilink** onto the **Applications** folder beside it.
+2. The first time, macOS stops it (*"Fujilink" Not Opened*), because it is free and not registered with Apple: click **Done**,
+   open **System Settings → Privacy & Security**, scroll down to the line about Fujilink and click **Open Anyway**. After that it
+   opens like any other app.
 
 ## How to use it
 
