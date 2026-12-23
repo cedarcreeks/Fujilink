@@ -41,7 +41,7 @@ public enum Tx {
     static let en: [String: String] = [
         "title": "Photos from your Fujifilm camera",
         "readOnly": "Fujilink only reads: it cannot delete, change settings or write anything on the camera.",
-        "step1": "On the camera: press ▶ (playback), then MENU, then WIRELESS COMMUNICATION.",
+        "step1": "On the camera: press ▶ so that a photo shows, then MENU/OK, then WIRELESS COMMUNICATION (in that menu, not in SET UP).",
         "step2": "On the Mac: in the Wi-Fi menu, choose the network whose name starts with FUJIFILM.",
         "step3": "Here: press Connect. If the camera asks, press OK on it.",
         "noInternet": "While the Mac is on the camera's network it has no internet. It comes back on its own network when you disconnect.",
@@ -75,7 +75,7 @@ public enum Tx {
     static let es: [String: String] = [
         "title": "Las fotos de tu cámara Fujifilm",
         "readOnly": "Fujilink sólo lee: no puede borrar, cambiar ajustes ni escribir nada en la cámara.",
-        "step1": "En la cámara: pulsa ▶ (reproducción), luego MENU y luego COMUNICACIÓN INALÁMBRICA.",
+        "step1": "En la cámara: pulsa ▶ para que se vea una foto, luego MENU/OK y luego COMUNICACIÓN INALÁMBRICA (en ese menú, no en el de configuración).",
         "step2": "En el Mac: en el menú del wifi, elige la red cuyo nombre empieza por FUJIFILM.",
         "step3": "Aquí: pulsa Conectar. Si la cámara pregunta, pulsa OK en ella.",
         "noInternet": "Mientras el Mac está en la red de la cámara no tiene internet. Vuelve a su red al desconectar.",

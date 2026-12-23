@@ -19,7 +19,7 @@ account and never goes to the internet ([security](SECURITY.md)).
 
 ## How to use it
 
-1. On the camera: ▶, MENU, **WIRELESS COMMUNICATION**.
+1. On the camera: ▶ with a photo on the screen, MENU/OK, **WIRELESS COMMUNICATION** (in that menu, not in SET UP).
 2. On the Mac: in the Wi-Fi menu, choose the network that starts with **FUJIFILM**.
 3. In Fujilink: **Connect**, and OK on the camera if it asks.
 
