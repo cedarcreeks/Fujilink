@@ -86,8 +86,6 @@ public final class LinkModel: ObservableObject {
         guard phase == .idle else { return }
         (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
         (places, firstToAsk, onScreen) = ([:], 0, [])
-        // «defaults write … FujilinkTrial -bool true» compares two ways of receiving, piece by piece, in the log
-        settings.trial = UserDefaults.standard.bool(forKey: "FujilinkTrial")
         let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
         (self.log, session, phase) = (log, s, .opening(.connecting))
         do {

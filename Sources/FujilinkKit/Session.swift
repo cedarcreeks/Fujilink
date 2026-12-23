@@ -72,8 +72,6 @@ public final class CameraSession: @unchecked Sendable {
         public var settle: TimeInterval = 0.5
         /// Between one question and the next while the camera is busy or waits for its owner.
         public var pollEvery: TimeInterval = 0.3
-        /// To learn which is faster, half of the pieces are received with macOS confirming more often. The log says how each went.
-        public var trial = false
         /// Nil lets the camera's own versions choose, and tries the other if it says no.
         public var gallery: Order.Gallery?
         public init() {}
@@ -335,16 +333,13 @@ public final class CameraSession: @unchecked Sendable {
         var done = 0
         /// The last bytes received, to check the overlap when the camera cuts a piece short.
         var tail: [UInt8] = []
-        var short = 0, pieces = 0
-        log.write("radio: \(Network.radio(to: settings.host))")
+        var short = 0
         while done < size {
             if stop.isSet { throw LinkError.cancelled }
             // Pieces start on a multiple of 512: elsewhere these cameras are some forty times slower. If one comes so short
             // that it adds nothing, the next is asked for from the exact byte.
             let from = short == 0 ? done / 512 * 512 : done, back = done - from
             let want = min(Int(Order.window), size - from)
-            if settings.trial { link.confirmMore(pieces % 2 == 1) }
-            pieces += 1
             let b = try send(.part(handle, offset: UInt32(from), length: UInt32(want)), timeout: settings.pieceTimeout)
             guard b.count <= want else { throw LinkError.garbled("\(item.name): more bytes than asked for") }
             guard b.count > back else {

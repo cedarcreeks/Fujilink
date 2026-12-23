@@ -12,8 +12,8 @@ it has no way of saying it. The orders it knows are a closed list of twelve, and
 separate list checks it again ([what it says to the camera](docs/PROTOCOL.md)). On the Mac it runs in macOS's sandbox, has no
 account and never goes to the internet ([security](SECURITY.md)).
 
-> **0.1, just tried with its first real camera**, an X-T30 II: it connects, shows the card and copies a photo whole. There is no
-> download yet: for now, it is built from here.
+> **0.1, tried with one real camera**, an X-T30 II: photos and films arrive whole, at 2.7 MB/s (8 s a photo), which is what the
+> camera's Wi-Fi gives. There is no download yet: for now, it is built from here.
 
 <img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
 
@@ -43,7 +43,7 @@ give its password to the phone: not yet.
 
 | camera | JPEG | RAF | film |
 |---|---|---|---|
-| X-T30 II | yes, whole | not known yet | not tried yet |
+| X-T30 II | yes, whole | it lists none | yes, whole (MP4) |
 
 If you try yours, [say how it went](https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml). Do not
 count on RAF files: other projects have found that these cameras give only JPEGs over Wi-Fi, and RAFs by cable. If yours gives

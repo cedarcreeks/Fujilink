@@ -53,6 +53,9 @@ First tests, on 23 December 2026: an X-T30 II with 587 files. It connected, show
   writes both in the log, the camera's and the file's own, to compare them.
 - The time in the details has no time zone and is UTC: `20261222T141429` for a photo that says 16:14:29 +02:00 inside. The copy
   gets the photo's.
-- Of the 7.8 s of that photo, 6.5 were the radio, at 2.6 MB/s, and 1.2 the camera preparing it (0.6 for the details with the
-  length, 0.6 before the first piece). Between one piece and the next, 2 ms: larger pieces would gain nothing.
-- Not known yet: whether it gives RAF files over Wi-Fi (on others, the gallery serves JPEGs only).
+- How fast, in nine copies (152 pieces of 1 MiB): the radio gives 2.7 MB/s and no more. Of the 8.0 s that a 17 MB photo takes,
+  6.4 are that, 0.65 the details with the length, 0.65 the wait for the first piece and 0.27 the 17 ms before each of the others.
+  Tried, and not kept: making macOS confirm every second packet, 3 % slower (415 ms a piece and not 403, p 0.002).
+- The orientation in the details is the one inside the photo in the eight photos copied (three at 8, five at 1).
+- It lists 581 JPG and 6 MP4, and no RAF, while saying that the card has 950 files (`D222`). Probably the others are the RAF
+  files, which it does not offer over Wi-Fi: not confirmed yet.
