@@ -1,0 +1,198 @@
+import AppKit
+import FujilinkKit
+import SwiftUI
+
+/// The whole window: how to connect, and once connected, what is on the card.
+public struct LinkView: View {
+    @ObservedObject var model: LinkModel
+    /// Read here so that choosing another language redraws the whole window in it.
+    @AppStorage(Tx.languageKey) private var language = Language.en.rawValue
+
+    public init(model: LinkModel) { self.model = model }
+
+    private var connected: Bool { [.ready, .copying].contains(model.phase) }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            if connected || !model.rows.isEmpty { Gallery(model: model) } else { Guide(model: model) }
+            Divider()
+            BottomBar(model: model)
+        }
+        .id(language)
+        .frame(minWidth: 760, minHeight: 520)
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in model.lookAtNetwork() }
+        .onAppear { model.lookAtNetwork() }
+    }
+}
+
+/// The three steps, in order, with what the Mac can tell by itself.
+struct Guide: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(Tx.t("title")).font(.title2.weight(.semibold))
+                Label(Tx.t("readOnly"), systemImage: "lock").foregroundStyle(.secondary)
+                if model.simulated { Label(Tx.t("simulated"), systemImage: "wand.and.stars").foregroundStyle(.orange) }
+                VStack(alignment: .leading, spacing: 14) {
+                    step(1, Tx.t("step1"))
+                    step(2, Tx.t("step2"), note: Tx.t(model.mayBeOnCamera ? "network.yes" : "network.no"), done: model.mayBeOnCamera)
+                    step(3, Tx.t("step3"))
+                }
+                HStack {
+                    switch model.phase {
+                    case .idle:
+                        Button(Tx.t(model.problem == nil ? "connect" : "retry")) { Task { await model.connect() } }
+                            .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                    case let .opening(s):
+                        ProgressView().controlSize(.small)
+                        Text(Tx.t("s.\(s)")).fontWeight(s == .waitingForOK ? .semibold : .regular)
+                        Button(Tx.t("stop")) { model.stop() }
+                    default:
+                        ProgressView().controlSize(.small)
+                        Text(Tx.t("s.closing"))
+                    }
+                }
+                .frame(minHeight: 32)
+                if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                Text(Tx.t("noInternet")).font(.callout).foregroundStyle(.secondary)
+                Text(Tx.t("originals")).font(.callout).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 560, alignment: .leading)
+            .padding(32)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func step(_ n: Int, _ text: String, note: String? = nil, done: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(n).circle").font(.title3).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(text)
+                if let note { Text(note).font(.callout).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+struct Gallery: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(model.camera).font(.headline)
+                Text(String(format: Tx.t("photos"), model.total)).foregroundStyle(.secondary)
+                Spacer()
+                Button(Tx.t(model.selection.isEmpty ? "selectAll" : "selectNone")) {
+                    model.selection = model.selection.isEmpty ? Set(model.rows.map(\.id)) : []
+                }
+                .disabled(model.phase != .ready)
+                if model.phase == .idle {
+                    Button(Tx.t("connect")) { Task { await model.connect() } }
+                } else {
+                    Button(Tx.t("disconnect")) { Task { await model.disconnect() } }.disabled(model.phase != .ready)
+                }
+            }
+            .padding(12)
+            if model.total == 0 && model.phase == .ready {
+                Text(Tx.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
+                    ForEach(model.rows) { r in
+                        Cell(row: r, chosen: model.selection.contains(r.id)).onTapGesture { toggle(r.id) }.onAppear { model.seen(r.id) }
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    private func toggle(_ id: UInt32) {
+        guard model.phase == .ready else { return }
+        if model.selection.remove(id) == nil { model.selection.insert(id) }
+    }
+}
+
+struct Cell: View {
+    let row: LinkModel.Row
+    let chosen: Bool
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Rectangle().fill(Color(nsColor: .underPageBackgroundColor))
+                .aspectRatio(3 / 2, contentMode: .fit)
+                .overlay {
+                    // The miniature is 4:3, with black bars around a 3:2 photo: filling the cell leaves them out.
+                    if let t = row.thumbnail { Image(nsImage: t).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(alignment: .bottomTrailing) {
+                    if row.already { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).padding(5) }
+                }
+                .overlay { if chosen { RoundedRectangle(cornerRadius: 4).strokeBorder(.tint, lineWidth: 3) } }
+            Text(row.item.name).font(.caption).lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.item.name + (row.already ? ", " + Tx.t("already") : ""))
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+        .help(row.already ? Tx.t("already") : row.item.name)
+    }
+}
+
+struct BottomBar: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.result, id: \.self) { Text($0).font(.callout) }
+            if model.phase == .idle, !model.rows.isEmpty, let p = model.problem {
+                Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+            }
+            HStack(spacing: 10) {
+                Text(Tx.t("folder"))
+                Text(model.folder.path(percentEncoded: false).replacingOccurrences(of: SessionLog.home, with: "~")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Button(Tx.t("choose")) { choose() }.disabled(model.phase == .copying)
+                Button(Tx.t("show")) { NSWorkspace.shared.open(model.folder) }.disabled(!FileManager.default.fileExists(atPath: model.folder.path))
+                Spacer()
+                switch model.phase {
+                case .copying:
+                    ProgressView(value: model.copying.fraction).frame(width: 90)
+                    Text(String(format: Tx.t("copying"), model.copying.index, model.copying.of, model.copying.name)).monospacedDigit()
+                    Button(Tx.t("stop")) { model.stop() }
+                case .ready:
+                    if !model.listed {
+                        Text(String(format: Tx.t("listing"), model.rows.count, model.total)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Button(Tx.t("copyNew")) { Task { await model.copy(model.newOnes) } }.disabled(!model.listed || model.newOnes.isEmpty)
+                    Button(String(format: Tx.t("copy"), model.selection.count)) {
+                        Task { await model.copy(model.rows.map(\.id).filter(model.selection.contains)) }
+                    }
+                    .buttonStyle(.borderedProminent).disabled(model.selection.isEmpty)
+                default:
+                    if let u = model.log?.url { Button(Tx.t("log")) { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+                    LanguagePicker()
+                }
+            }
+        }
+        .padding(12)
+    }
+
+    private func choose() {
+        let p = NSOpenPanel()
+        (p.canChooseDirectories, p.canChooseFiles, p.canCreateDirectories, p.directoryURL) = (true, false, true, model.folder)
+        if p.runModal() == .OK, let u = p.url { model.folder = u }
+    }
+}
+
+struct LanguagePicker: View {
+    @AppStorage(Tx.languageKey) private var language = Language.en.rawValue
+    var body: some View {
+        Picker(Tx.t("language"), selection: $language) { ForEach(Language.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) } }
+            .labelsHidden().fixedSize()
+    }
+}

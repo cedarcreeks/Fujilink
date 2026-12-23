@@ -1,0 +1,26 @@
+name: A camera, tried
+description: It works with yours, or it does not. Both are useful.
+body:
+  - type: input
+    id: camera
+    attributes: {label: Camera and firmware, placeholder: "X-T30 II, 2.04"}
+    validations: {required: true}
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened
+      options: [It copies whole photos, It copies them smaller, It connects but there are no photos, It does not connect]
+    validations: {required: true}
+  - type: checkboxes
+    id: kinds
+    attributes:
+      label: What it copied
+      options: [{label: JPEG}, {label: RAF}, {label: Film}]
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: >-
+        The last file in ~/Library/Logs/Fujilink. This page is public: the log carries the model, and the names, dates and sizes
+        of your files; no photos, no serial number and no user name. Look at it before pasting it.
+      render: text

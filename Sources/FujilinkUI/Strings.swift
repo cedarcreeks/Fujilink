@@ -1,0 +1,109 @@
+import Foundation
+import FujilinkKit
+
+public enum Language: String, CaseIterable, Sendable {
+    case en, es
+    public var name: String { self == .en ? "English" : "Español" }
+}
+
+/// The app's words in English and Spanish. English unless the person chooses Spanish in the window (kept in the defaults,
+/// under `languageKey`), whatever the Mac's language; an app that hosts the window can register its own default for it.
+public enum Tx {
+    public static let languageKey = "FujilinkLanguage"
+
+    public static func language(in d: UserDefaults = .standard) -> Language { Language(rawValue: d.string(forKey: languageKey) ?? "") ?? .en }
+
+    public static func t(_ key: String, in d: UserDefaults = .standard) -> String {
+        (language(in: d) == .es ? es : en)[key] ?? en[key] ?? key
+    }
+
+    /// What went wrong, in words that say what to do next.
+    public static func say(_ e: Error, in d: UserDefaults = .standard) -> String {
+        func f(_ k: String, _ a: CVarArg...) -> String { String(format: t(k, in: d), arguments: a) }
+        switch e {
+        case LinkError.cannotConnect: return t("e.connect", in: d)
+        case LinkError.notACamera: return t("e.notCamera", in: d)
+        case LinkError.refusedUs: return t("e.refused", in: d)
+        case LinkError.timedOut("OK on the camera"): return t("e.ok", in: d)
+        case LinkError.timedOut: return t("e.silent", in: d)
+        case LinkError.closed: return t("e.closed", in: d)
+        case LinkError.garbled: return t("e.garbled", in: d)
+        case LinkError.answered: return t("e.no", in: d)
+        case LinkError.forbidden: return t("e.forbidden", in: d)
+        case LinkError.cancelled: return t("e.cancelled", in: d)
+        case let CopyError.damaged(n, _): return f("e.damaged", n)
+        case let CopyError.noRoom(n): return f("e.room", n)
+        case let CopyError.disk(s): return f("e.disk", s)
+        default: return e.localizedDescription
+        }
+    }
+
+    static let en: [String: String] = [
+        "title": "Photos from your Fujifilm camera",
+        "readOnly": "Fujilink only reads: it cannot delete, change settings or write anything on the camera.",
+        "step1": "On the camera: press ▶ (playback), then MENU, then WIRELESS COMMUNICATION.",
+        "step2": "On the Mac: in the Wi-Fi menu, choose the network whose name starts with FUJIFILM.",
+        "step3": "Here: press Connect. If the camera asks, press OK on it.",
+        "noInternet": "While the Mac is on the camera's network it has no internet. It comes back on its own network when you disconnect.",
+        "originals": "For full-size photos, the camera's option RESIZE IMAGE FOR SMARTPHONE has to be off (menu: SET UP, CONNECTION SETTING). Only you can change it, on the camera.",
+        "connect": "Connect", "disconnect": "Disconnect", "stop": "Stop", "network.yes": "The Mac seems to be on a camera's network.",
+        "network.no": "The Mac is not on a camera's network yet.",
+        "s.connecting": "Looking for the camera…", "s.greeting": "Introducing ourselves…",
+        "s.waitingForOK": "Press OK on the camera to accept “Fujilink”.", "s.openingGallery": "Opening the camera's gallery…", "s.ready": "Ready",
+        "s.closing": "Saying goodbye to the camera…",
+        "folder": "Copy to", "choose": "Choose…", "copy": "Copy %d", "copyNew": "Copy new", "selectAll": "Select all", "selectNone": "Select none",
+        "copying": "Copying %d of %d: %@", "listing": "Reading the list: %d of %d", "show": "Show in Finder",
+        "empty": "There are no photos on the card.", "photos": "%d photos and films", "already": "already on the Mac",
+        "done": "%d copied, %d were already on the Mac.", "failed": "%d could not be copied. They are still on the camera.",
+        "reduced": "%d arrived smaller than on the camera: turn off RESIZE IMAGE FOR SMARTPHONE on the camera to get them whole.",
+        "log": "Show the log", "language": "Language", "retry": "Try again", "simulated": "Simulated camera (for trying the app)",
+        "e.connect": "No camera answers. Check that the camera says it is waiting for a connection and that the Mac's Wi-Fi is on its network. If macOS asks to let Fujilink find devices on the local network, allow it.",
+        "e.notCamera": "Something answers on this network, but it is not a Fujifilm camera. Check the Mac's Wi-Fi.",
+        "e.refused": "The camera did not accept the connection. Leave WIRELESS COMMUNICATION on the camera, enter it again and press Connect.",
+        "e.ok": "Nobody pressed OK on the camera. Press Connect to try again.",
+        "e.silent": "The camera stopped answering. Leave WIRELESS COMMUNICATION on the camera, enter it again and press Connect.",
+        "e.closed": "The camera ended the connection. It may have gone to sleep: wake it, enter WIRELESS COMMUNICATION and press Connect.",
+        "e.garbled": "The camera answered something Fujilink does not understand, so it stopped. The log says what.",
+        "e.no": "The camera answered no. Nothing has changed on it. The log says to what.",
+        "e.forbidden": "Fujilink stopped an order that is not on its list. Nothing was sent. The log says which.",
+        "e.cancelled": "Stopped.",
+        "e.damaged": "%@ arrived damaged and was discarded. It is still on the camera.",
+        "e.room": "There is no room on the Mac for %@.", "e.disk": "It could not be written: %@",
+        "about": "About", "about.by": "By CedarLabs. MIT License.", "about.what": "Not affiliated with FUJIFILM. The connection was worked out with the help of fujikit and libfuji.",
+    ]
+
+    static let es: [String: String] = [
+        "title": "Las fotos de tu cámara Fujifilm",
+        "readOnly": "Fujilink sólo lee: no puede borrar, cambiar ajustes ni escribir nada en la cámara.",
+        "step1": "En la cámara: pulsa ▶ (reproducción), luego MENU y luego COMUNICACIÓN INALÁMBRICA.",
+        "step2": "En el Mac: en el menú del wifi, elige la red cuyo nombre empieza por FUJIFILM.",
+        "step3": "Aquí: pulsa Conectar. Si la cámara pregunta, pulsa OK en ella.",
+        "noInternet": "Mientras el Mac está en la red de la cámara no tiene internet. Vuelve a su red al desconectar.",
+        "originals": "Para recibir las fotos enteras, la opción de la cámara CAMBIAR TAMAÑO PARA SMARTPHONE tiene que estar desactivada (menú de configuración, AJUSTE DE CONEXIÓN). Sólo la puedes cambiar tú, en la cámara.",
+        "connect": "Conectar", "disconnect": "Desconectar", "stop": "Parar", "network.yes": "El Mac parece estar en la red de una cámara.",
+        "network.no": "El Mac todavía no está en la red de una cámara.",
+        "s.connecting": "Buscando la cámara…", "s.greeting": "Presentándose…",
+        "s.waitingForOK": "Pulsa OK en la cámara para aceptar «Fujilink».", "s.openingGallery": "Abriendo la galería de la cámara…", "s.ready": "Listo",
+        "s.closing": "Despidiéndose de la cámara…",
+        "folder": "Copiar a", "choose": "Elegir…", "copy": "Copiar %d", "copyNew": "Copiar lo nuevo", "selectAll": "Elegir todo", "selectNone": "Quitar la selección",
+        "copying": "Copiando %d de %d: %@", "listing": "Leyendo la lista: %d de %d", "show": "Ver en el Finder",
+        "empty": "No hay fotos en la tarjeta.", "photos": "%d fotos y vídeos", "already": "ya está en el Mac",
+        "done": "%d copiadas; %d ya estaban en el Mac.", "failed": "%d no se pudieron copiar. Siguen en la cámara.",
+        "reduced": "%d llegaron más pequeñas que en la cámara: desactiva CAMBIAR TAMAÑO PARA SMARTPHONE en la cámara para recibirlas enteras.",
+        "log": "Ver el registro", "language": "Idioma", "retry": "Volver a intentarlo", "simulated": "Cámara simulada (para probar la app)",
+        "e.connect": "No responde ninguna cámara. Mira que la cámara diga que espera una conexión y que el wifi del Mac esté en su red. Si macOS pregunta si Fujilink puede buscar dispositivos en la red local, acéptalo.",
+        "e.notCamera": "En esta red responde algo, pero no es una cámara Fujifilm. Mira el wifi del Mac.",
+        "e.refused": "La cámara no aceptó la conexión. Sal de COMUNICACIÓN INALÁMBRICA en la cámara, vuelve a entrar y pulsa Conectar.",
+        "e.ok": "Nadie pulsó OK en la cámara. Pulsa Conectar para volver a intentarlo.",
+        "e.silent": "La cámara dejó de responder. Sal de COMUNICACIÓN INALÁMBRICA en la cámara, vuelve a entrar y pulsa Conectar.",
+        "e.closed": "La cámara cerró la conexión. Puede que se haya dormido: despiértala, entra en COMUNICACIÓN INALÁMBRICA y pulsa Conectar.",
+        "e.garbled": "La cámara respondió algo que Fujilink no entiende y se paró. El registro dice qué.",
+        "e.no": "La cámara dijo que no. No ha cambiado nada en ella. El registro dice a qué.",
+        "e.forbidden": "Fujilink paró una orden que no está en su lista. No se envió nada. El registro dice cuál.",
+        "e.cancelled": "Parado.",
+        "e.damaged": "%@ llegó dañada y se descartó. Sigue en la cámara.",
+        "e.room": "No hay sitio en el Mac para %@.", "e.disk": "No se pudo escribir: %@",
+        "about": "Acerca de", "about.by": "De CedarLabs. Licencia MIT.", "about.what": "Sin relación con FUJIFILM. La conexión se entendió con la ayuda de fujikit y libfuji.",
+    ]
+    public static var tables: [[String: String]] { [en, es] }
+}

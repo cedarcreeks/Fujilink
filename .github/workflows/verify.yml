@@ -1,0 +1,14 @@
+# The same checks as before every commit, for every change that someone proposes. It can only read the repository.
+name: verify
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - run: bash scripts/verify.sh

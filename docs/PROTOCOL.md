@@ -1,0 +1,42 @@
+# What Fujilink says to the camera
+
+The camera makes its own Wi-Fi network and waits at `192.168.0.1`, port 55740. The conversation is PTP (the photo transfer
+standard of the cameras' USB) in Fujifilm's own packets. Little-endian throughout. This is everything the program can say:
+
+| order | what for | writes anything? |
+|---|---|---|
+| greeting (82 bytes) and goodbye (8 bytes) | introduces itself with a name; says it is leaving | no |
+| `1002`, `1003` | opens and closes the session | no |
+| `1015` read a property | only ten: what it is waiting for, how many files, its versions | no |
+| `1016` move a switch | only the five below | in the session, which ends with it |
+| `1007`, `1008`, `100A` | the list of files; one file's details; its miniature | no |
+| `101B` | a piece of a file, 1 MiB at most | no |
+| `9050`, `9053`, `9054`, `9055` | opening the gallery of recent cameras: filters, dates, first photo | no |
+
+| switch | values | what it does |
+|---|---|---|
+| `DF01` | 20, 11, 2 | which gallery is open: the current one, or those of earlier cameras |
+| `DF00` | 6 | what earlier cameras expect before their gallery |
+| `DF22`, `DF25`, `DF28` | the value the camera has just given | agrees on a version; any other value is refused |
+| `D226` | 0, 2 | whether photos come whole or reduced |
+| `D227` | 0, 1 | whether the details give the real length |
+
+Not in the list, and so impossible: deleting (`100B`), formatting (`100F`), sending a file (`100C`, `100D`), taking a photo
+(`100E`), the clock (`5011`), settings and recipes, firmware. `101C` and `1018` appear in other programs and are left out: they
+are not needed for copying.
+
+## The two lists
+
+`Order` ([Orders.swift](../Sources/FujilinkKit/Orders.swift)) is a closed enumeration: there is no way to build an order with a
+number of one's own. `Firewall`, in the same file, does not use it: it reads the finished bytes, with its own numbers, and
+refuses what it does not know, whatever part of the program they come from. The checks go through all 65,536 order codes and property codes, 20,000 random or damaged packets,
+and every order the program can build; and one place only in the program writes to the socket (`scripts/verify.sh` counts them).
+
+## If something goes wrong
+
+- The camera says no, or something not understood: Fujilink stops, says goodbye and writes the bytes in its log. It does not try
+  other things, except the other gallery when the camera's versions leave a doubt.
+- The connection breaks: the piece under way is lost and the copy that was half done is removed from the Mac. The camera goes back
+  to waiting.
+- It is not known yet, and the first test will tell: whether the X-T30 II asks for OK, which gallery it opens and whether it gives
+  RAF files over Wi-Fi (on others, the gallery serves JPEGs only).

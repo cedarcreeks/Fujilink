@@ -1,0 +1,343 @@
+import Foundation
+
+/// A photo or a film on the camera's card.
+public struct Item: Equatable, Sendable, Identifiable {
+    public var id: UInt32 { handle }
+    public let handle: UInt32
+    public let name: String
+    /// The length of the file, or nil when the camera gives a placeholder instead.
+    public let size: UInt32?
+    public let taken: Date?
+    public let pixels: (width: UInt32, height: UInt32)
+
+    public static func == (a: Item, b: Item) -> Bool {
+        a.handle == b.handle && a.name == b.name && a.size == b.size && a.taken == b.taken && a.pixels == b.pixels
+    }
+
+    /// Reads the camera's description of a file (PTP's ObjectInfo). Nil if it is cut short.
+    init?(handle: UInt32, info b: [UInt8], realSize: Bool) {
+        var i = 52
+        guard b.count > i, let name = Wire.readString(b, &i) else { return nil }
+        self.handle = handle
+        self.name = Self.safeName(name, handle: handle)
+        size = realSize ? Self.length(b) : nil
+        pixels = (Wire.u32(b, 26), Wire.u32(b, 30))
+        taken = Wire.readString(b, &i).flatMap(Self.date)
+    }
+
+    /// The length of the file. Some cameras put 0 or 1 MiB in its place, and the length five bytes later (seen by two other
+    /// projects). If it were read wrong, the copy would not end where a photo ends and would be discarded.
+    static func length(_ b: [UInt8]) -> UInt32 {
+        let said = Wire.u32(b, 8)
+        return said == 0 || (said == 0x10_0000 && b[12] == 0) ? Wire.u32(b, 13) : said
+    }
+
+    /// The camera's name for the file if it is a plain one; anything that could go to another folder is not used.
+    static func safeName(_ s: String, handle: UInt32) -> String {
+        let plain = s.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "_-.".unicodeScalars.contains($0)) }
+        return plain && !s.isEmpty && !s.hasPrefix(".") && s.count <= 64 ? s : "photo-\(handle)"
+    }
+
+    /// «20261223T101112», in the camera's clock, which has no time zone: taken as this Mac's.
+    static func date(_ s: String) -> Date? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd'T'HHmmss"
+        f.isLenient = false
+        return f.date(from: String(s.prefix(15)))
+    }
+}
+
+/// A conversation with a camera, from the greeting to the goodbye. Blocks the thread that calls it, and takes one call at a
+/// time; only `stop` may be used meanwhile, from any thread.
+public final class CameraSession: @unchecked Sendable {
+    public struct Settings: Sendable {
+        public var host = Network.cameraAddress
+        public var port = Network.commandPort
+        /// What the camera shows its owner when it asks whether to accept.
+        public var name = "Fujilink"
+        public var connectTimeout: TimeInterval = 8
+        public var answerTimeout: TimeInterval = 10
+        public var pieceTimeout: TimeInterval = 30
+        /// The owner has to press OK on the camera: time to find the button.
+        public var acceptTimeout: TimeInterval = 120
+        public var settle: TimeInterval = 0.5
+        /// Between one question and the next while the camera is busy or waits for its owner.
+        public var pollEvery: TimeInterval = 0.3
+        /// Nil lets the camera's own versions choose, and tries the other if it says no.
+        public var gallery: Order.Gallery?
+        public init() {}
+    }
+    public enum Step: Equatable, Sendable { case connecting, greeting, waitingForOK, openingGallery, ready }
+
+    public let log: SessionLog
+    public let stop = Stop()
+    public private(set) var cameraName = ""
+    public private(set) var gallery: Order.Gallery?
+    /// Newest first.
+    public private(set) var handles: [UInt32] = []
+    private let link: Link
+    private let settings: Settings
+    private var realSizes = false, wholePhotos = false
+
+    public init(settings: Settings = Settings(), log: SessionLog) {
+        self.settings = settings
+        self.log = log
+        link = Link(log: log, stop: stop)
+    }
+
+    // MARK: Opening
+
+    /// The first contact with a camera model nobody has tried: introduces itself, reads what the camera says of itself and
+    /// leaves. It moves no switch, so it opens no gallery.
+    public func lookOnly(progress: (Step) -> Void = { _ in }) throws -> [(name: String, value: [UInt8]?)] {
+        defer { close() }
+        let state = try greetAndWait(progress)
+        var out: [(String, [UInt8]?)] = [("camera", Array(cameraName.utf8)), ("state", Wire.bytes(state)), ("events", try value(.events))]
+        for p in [Order.Property.imageVersion, .objectVersion, .remoteVersion, .remoteObjectVersion, .galleryVersion, .objectCount] {
+            out.append((String(format: "%@ %04X", "\(p)", p.rawValue), try value(p)))
+        }
+        return out
+    }
+
+    public func open(progress: (Step) -> Void = { _ in }) throws {
+        do {
+            let state = try greetAndWait(progress)
+            progress(.openingGallery)
+            try openGallery(state: state)
+            progress(.ready)
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    private func greetAndWait(_ progress: (Step) -> Void) throws -> UInt32 {
+        progress(.connecting)
+        try reach()
+        progress(.greeting)
+        cameraName = try link.greet(name: settings.name, timeout: settings.answerTimeout, pause: settings.settle)
+        log.write("camera: \(SessionLog.withoutSerial(cameraName))")
+        // an order right after the greeting gets no answer
+        try link.pause(settings.settle)
+        do { try link.send(.openSession, timeout: settings.answerTimeout) } catch LinkError.answered(0x201E, _) {}
+        return try waitForAccess(progress)
+    }
+
+    /// Knocks until somebody answers: the camera takes a moment to listen, and the first time macOS keeps the program out
+    /// until its owner says that it may use the local network.
+    private func reach() throws {
+        let until = Date() + settings.connectTimeout
+        while true {
+            do { return try link.connect(host: settings.host, port: settings.port, timeout: max(0.1, until.timeIntervalSinceNow)) } catch let e as LinkError {
+                guard case .cannotConnect = e, until.timeIntervalSinceNow > 1 else { throw e }
+                log.write("\(e); again")
+                try link.pause(1)
+            }
+        }
+    }
+
+    /// The camera's news: pairs of property and value.
+    static func events(_ b: [UInt8]) -> [UInt16: UInt32] {
+        guard b.count >= 2 else { return [:] }
+        var out: [UInt16: UInt32] = [:]
+        for k in 0..<Int(Wire.u16(b, 0)) where 2 + 6 * k + 6 <= b.count { out[Wire.u16(b, 2 + 6 * k)] = Wire.u32(b, 4 + 6 * k) }
+        return out
+    }
+
+    private var known: [UInt16: UInt32] = [:]
+    @discardableResult private func news() throws -> [UInt16: UInt32] {
+        let e = Self.events(try link.send(.read(.events), timeout: settings.answerTimeout))
+        known.merge(e) { $1 }
+        return e
+    }
+
+    private func waitForAccess(_ progress: (Step) -> Void) throws -> UInt32 {
+        let until = Date() + settings.acceptTimeout
+        var told = false
+        while true {
+            try news()
+            if let s = known[0xDF00], s != 0 { return s }
+            if !told { progress(.waitingForOK); told = true }
+            if until.timeIntervalSinceNow <= 0 { throw LinkError.timedOut("OK on the camera") }
+            try link.pause(settings.pollEvery)
+        }
+    }
+
+    /// The value of a property, or nil if this camera does not have it.
+    private func value(_ p: Order.Property) throws -> [UInt8]? {
+        do {
+            let v = try link.send(.read(p), timeout: settings.answerTimeout)
+            return v.isEmpty ? nil : v
+        } catch LinkError.answered { return nil }
+    }
+
+    private func openGallery(state: UInt32) throws {
+        _ = try value(.imageVersion)
+        let object = try value(.objectVersion)
+        let remote = try value(.remoteVersion)
+        let current = try value(.galleryVersion)
+        // The state the camera is in, and the versions it has, say which gallery it knows. If it says no to the first, the
+        // next; a camera that stops answering is not insisted on: the connection ends.
+        var order: [Order.Gallery]
+        if let only = settings.gallery { order = [only] } else if state != 6 { order = [.all] } else {
+            let knowsCurrent = remote.map { $0.count == 4 && Wire.u32($0, 0) >= 0x2_0007 } ?? false
+            order = knowsCurrent && current != nil ? [.current, .remote, .all] : [.remote, .all]
+        }
+        var refusal: Error = LinkError.answered(0, "no gallery")
+        while !order.isEmpty {
+            let g = order.removeFirst()
+            do {
+                switch g {
+                case .current: try openCurrentGallery(version: current)
+                case .remote: try openRemoteGallery()
+                case .all: try openWholeGallery(version: object)
+                }
+                gallery = g
+                log.write("gallery \(g.rawValue): \(handles.count) files")
+                return
+            } catch let e as LinkError where !e.endsTheConnection {
+                log.write("gallery \(g.rawValue) no: \(e)")
+                refusal = e
+            }
+        }
+        throw refusal
+    }
+
+    /// What Fujifilm's current phone app opens.
+    private func openCurrentGallery(version: [UInt8]?) throws {
+        // the camera may ask its owner before answering this one
+        try link.send(.set(.gallery(.current)), timeout: settings.acceptTimeout)
+        if let version { try link.send(.set(.agree(.gallery, version)), timeout: settings.answerTimeout) }
+        try link.send(.set(.wholePhotos(false)), timeout: settings.answerTimeout)
+        try link.send(.set(.realSizes(false)), timeout: settings.answerTimeout)
+        do {
+            try link.send(.galleryFirstInfo, timeout: settings.pieceTimeout)
+            try link.send(.galleryFirstThumbnail, timeout: settings.pieceTimeout)
+        } catch LinkError.answered { log.write("the gallery has no first photo") }
+        try link.send(.galleryFilters, timeout: settings.pieceTimeout)
+        _ = try value(.galleryState)
+        try link.send(.galleryDates, timeout: settings.pieceTimeout)
+        _ = try value(.filteredCount)
+        if let b = try value(.filteredHandles), let list = Self.list(b) { handles = list } else { handles = try allHandles() }
+        handles.sort(by: >)
+    }
+
+    private func openRemoteGallery() throws {
+        try link.send(.set(.remoteAccess), timeout: settings.answerTimeout)
+        try news()
+        try link.send(.set(.gallery(.remote)), timeout: settings.acceptTimeout)
+        try news()
+        if let v = try value(.remoteObjectVersion) { try link.send(.set(.agree(.remoteObject, v)), timeout: settings.answerTimeout) }
+        try news()
+        handles = try allHandles().sorted(by: >)
+    }
+
+    private func openWholeGallery(version: [UInt8]?) throws {
+        try link.send(.set(.gallery(.all)), timeout: settings.acceptTimeout)
+        try news()
+        if let version { try link.send(.set(.agree(.object, version)), timeout: settings.answerTimeout) }
+        handles = try allHandles().sorted(by: >)
+    }
+
+    /// A PTP list: how many, then each one. Nil if it does not add up.
+    static func list(_ b: [UInt8]) -> [UInt32]? {
+        guard b.count >= 4 else { return nil }
+        let n = Int(Wire.u32(b, 0))
+        guard b.count >= 4 + 4 * n else { return nil }
+        return (0..<n).map { Wire.u32(b, 4 + 4 * $0) }
+    }
+
+    private func allHandles() throws -> [UInt32] {
+        do {
+            if let list = Self.list(try link.send(.handles, timeout: settings.pieceTimeout)) { return list }
+        } catch let LinkError.answered(code, _) { log.write(String(format: "no list of files: %04X", code)) }
+        // Earlier cameras number the files of the card from 1 and only say how many there are.
+        guard let n = known[0xD222], n > 0, n < 100_000 else { return [] }
+        log.write("files taken as 1…\(n)")
+        return (1...n).map { $0 }
+    }
+
+    // MARK: Files
+
+    private func setRealSizes(_ on: Bool) throws {
+        if realSizes == on { return }
+        try link.send(.set(.realSizes(on)), timeout: settings.answerTimeout)
+        realSizes = on
+    }
+
+    /// Only the current gallery has this switch; without it, it gives small copies and their lengths.
+    private func setWholePhotos(_ on: Bool) throws {
+        if wholePhotos == on || gallery != .current { return }
+        try link.send(.set(.wholePhotos(on)), timeout: settings.answerTimeout)
+        wholePhotos = on
+    }
+
+    public func info(_ handle: UInt32) throws -> Item {
+        try setWholePhotos(true)
+        try setRealSizes(true)
+        let b = try link.send(.info(handle), timeout: settings.answerTimeout)
+        guard let item = Item(handle: handle, info: b, realSize: true) else { throw LinkError.garbled("details of \(handle): \(b.count) bytes") }
+        return item
+    }
+
+    /// The camera's miniature (a small JPEG), or nil if it has none or it is not a small photo.
+    public func thumbnail(_ handle: UInt32) throws -> Data? {
+        do {
+            // on current cameras, asking for the miniature without its details just before never gets an answer
+            try link.send(.info(handle), timeout: settings.answerTimeout)
+            let b = try link.send(.thumbnail(handle), timeout: settings.pieceTimeout)
+            return FileCheck.isSmall(Data(b)) ? Data(b) : nil
+        } catch LinkError.answered { return nil }
+    }
+
+    /// Reads a file whole and gives it in order, piece by piece, to `write`. It must end up as long as the camera says.
+    public func read(_ handle: UInt32, progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws -> Item {
+        let item = try info(handle)
+        guard let size = item.size.map(Int.init), size > 0 else { throw LinkError.garbled("\(item.name) has no length") }
+        var done = 0
+        /// The last bytes received, to check the overlap when the camera cuts a piece short.
+        var tail: [UInt8] = []
+        var short = 0
+        while done < size {
+            if stop.isSet { throw LinkError.cancelled }
+            // Pieces start on a multiple of 512: elsewhere these cameras are some forty times slower. If one comes so short
+            // that it adds nothing, the next is asked for from the exact byte.
+            let from = short == 0 ? done / 512 * 512 : done, back = done - from
+            let want = min(Int(Order.window), size - from)
+            let b = try link.send(.part(handle, offset: UInt32(from), length: UInt32(want)), timeout: settings.pieceTimeout)
+            guard b.count <= want else { throw LinkError.garbled("\(item.name): more bytes than asked for") }
+            guard b.count > back else {
+                short += 1
+                if short < 3 { continue }
+                throw LinkError.garbled("\(item.name) stops at \(done) of \(size) bytes")
+            }
+            guard back == 0 || Array(b[..<back]) == Array(tail.suffix(back)) else {
+                throw LinkError.garbled("\(item.name) changed while it was being read")
+            }
+            short = 0
+            try write(Data(b[back...]))
+            done = from + b.count
+            tail = Array((tail + b[back...]).suffix(511))
+            progress(done, size)
+        }
+        return item
+    }
+
+    /// Reads the camera's news, so that it does not take us for gone.
+    public func stillHere() throws { try news() }
+
+    // MARK: The end
+
+    /// Leaves the switches as they were and says goodbye. Safe to call more than once and after a failure.
+    public func close() {
+        stop.lower()
+        if link.usable {
+            try? setWholePhotos(false)
+            try? setRealSizes(false)
+            _ = try? link.send(.closeSession, timeout: 3)
+        }
+        link.close()
+    }
+    deinit { link.close() }
+}

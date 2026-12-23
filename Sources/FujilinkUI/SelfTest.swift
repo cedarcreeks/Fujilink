@@ -1,0 +1,142 @@
+import AppKit
+import FujilinkKit
+
+/// `Fujilink --self-test REPORT.json`: drives the app as a person does, through the same calls as the window's controls,
+/// against a simulated camera, and writes what it saw (and the window's pictures next to it). True only if every step did
+/// what it should. The person's folder and settings are not touched.
+@MainActor
+public enum SelfTest {
+    public static func run(_ m: LinkModel, report: URL) async -> Bool {
+        var steps: [[String: Any]] = [], ok = true
+        func step(_ name: String, _ pass: Bool, _ detail: [String: Any] = [:]) {
+            ok = ok && pass
+            steps.append(detail.merging(["step": name, "pass": pass]) { $1 })
+        }
+        let dir = report.deletingLastPathComponent(), copies = dir.appendingPathComponent("copies-\(getpid())")
+        let language = UserDefaults.standard.string(forKey: Tx.languageKey)
+        defer {
+            UserDefaults.standard.set(language, forKey: Tx.languageKey)
+            try? FileManager.default.removeItem(at: copies)
+        }
+        (m.keepsSettings, m.logFolder, m.folder) = (false, nil, copies)
+        // the pictures do not have the window's background: in a dark one, the words would be white on nothing
+        NSApp.appearance = NSAppearance(named: .aqua)
+        func until(_ seconds: Double, _ what: () -> Bool) async -> Bool {
+            let end = Date() + seconds
+            while !what() { if end.timeIntervalSinceNow < 0 { return false }; try? await Task.sleep(for: .milliseconds(10)) }
+            return true
+        }
+        func picture(_ name: String) async {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let v = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
+                  let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return step("picture \(name)", false) }
+            v.cacheDisplay(in: v.bounds, to: r)
+            try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
+        }
+        func camera(_ how: SimulatedCamera.Behaviour, _ n: Int = 24) -> SimulatedCamera {
+            let c = SimulatedCamera(files: SampleCard.files(n), behaviour: how)!
+            (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", c.port, 0.05, 0.05)
+            (m.settings.answerTimeout, m.settings.pieceTimeout, m.settings.connectTimeout) = (2, 2, 1)
+            return c
+        }
+        _ = await until(5) { NSApp.windows.contains { $0.isVisible } }
+
+        // packaged, macOS keeps it to its places: it cannot look at the person's folders, nor leave a file in them
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            let home = URL(fileURLWithPath: SessionLog.home), stray = home.appendingPathComponent("Fujilink-was-here")
+            let reads = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) != nil, writes = (try? Data([1]).write(to: stray)) != nil
+            if writes { try? FileManager.default.removeItem(at: stray) }
+            let logs = SessionLog(folder: SessionLog.defaultFolder)
+            logs.write("the app's own test")
+            let logged = logs.url.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.contains("own test") == true
+            if let u = logs.url { try? FileManager.default.removeItem(at: u) }
+            let pictures = home.appendingPathComponent("Pictures/Fujilink-test-\(getpid())")
+            let pictured = (try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)) != nil
+            try? FileManager.default.removeItem(at: pictures)
+            step("keeps to its places", !reads && !writes && logged && pictured, ["reads": reads, "writes": writes, "log": logged, "pictures": pictured])
+        }
+
+        // the pictures with the folder that everyone has; nothing is copied to it
+        let usual = URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink")
+        m.folder = usual
+        for l in Language.allCases.reversed() {
+            UserDefaults.standard.set(l.rawValue, forKey: Tx.languageKey)
+            await picture("1_guide_\(l.rawValue)")
+        }
+
+        m.folder = copies
+        // nobody there
+        (m.settings.host, m.settings.port, m.settings.connectTimeout) = ("127.0.0.1", 9, 0.5)
+        await m.connect()
+        step("nobody answers", m.phase == .idle && m.problem == Tx.t("e.connect"), ["said": m.problem ?? ""])
+        await picture("2_nobody")
+
+        // a camera that asks for OK, and its whole card
+        var how = SimulatedCamera.Behaviour()
+        (how.waitsForOK, how.pause) = (20, 0.002)
+        var cam = camera(how)
+        let opening = Task { await m.connect() }
+        let asked = await until(5) { m.phase == .opening(.waitingForOK) }
+        await picture("3_press_ok")
+        await opening.value
+        step("asks for OK and connects", asked && m.phase == .ready && m.camera == "X-T30 II", ["phase": "\(m.phase)", "camera": m.camera])
+        let listed = await until(10) { m.listed && m.rows.allSatisfy { $0.thumbnail != nil } }
+        step("lists the card with its miniatures", listed && m.rows.count == 24, ["rows": m.rows.count, "miniatures": m.rows.filter { $0.thumbnail != nil }.count])
+        step("newest first", m.rows.map(\.id) == m.rows.map(\.id).sorted(by: >))
+
+        // some, chosen by hand
+        m.selection = Set(m.rows.prefix(5).map(\.id))
+        m.folder = usual
+        await picture("4_gallery")
+        m.folder = copies
+        var arrived: [URL] = []
+        m.onCopied = { arrived.append($0) }
+        await m.copy(m.rows.map(\.id).filter(m.selection.contains))
+        step("copies the chosen ones", arrived.count == 5 && m.selection.isEmpty && m.rows.filter(\.already).count == 5 && m.problem == nil,
+             ["copied": arrived.count, "result": m.result])
+        // the rest
+        await m.copy(m.newOnes)
+        let sample = SampleCard.files(24)
+        let same = sample.values.allSatisfy { f in arrived.contains { $0.lastPathComponent == f.name && (try? Data(contentsOf: $0)) == Data(f.data) } }
+        step("copies what is new, identical", arrived.count == 24 && same && m.newOnes.isEmpty, ["copied": arrived.count, "identical": same])
+        await picture("5_copied")
+        // left alone for a while, the camera keeps hearing from us
+        let before = cam.orders.count
+        try? await Task.sleep(for: .seconds(4))
+        step("does not go silent", cam.orders.count > before && m.phase == .ready)
+        await m.disconnect()
+        try? await Task.sleep(for: .milliseconds(100))
+        step("says goodbye", cam.politeEnds == 1 && m.phase == .idle, ["goodbyes": cam.politeEnds])
+        step("nothing said that is not on the list", cam.violations.isEmpty, ["violations": cam.violations])
+        cam.shutDown()
+
+        // stopping in the middle, and the camera hanging up
+        try? FileManager.default.removeItem(at: copies)
+        how = .init(); how.pause = 0.02
+        cam = camera(how)
+        await m.connect()
+        _ = await until(10) { m.listed }
+        let copying = Task { await m.copy(m.newOnes) }
+        _ = await until(10) { m.copying.index >= 3 }
+        m.stop()
+        await copying.value
+        try? await Task.sleep(for: .milliseconds(100))
+        let left = (FileManager.default.enumerator(at: copies, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.lastPathComponent.hasSuffix("part") }
+        step("stops without leaving anything halfway", m.phase == .idle && m.problem == Tx.t("e.cancelled") && left.isEmpty && cam.politeEnds == 1 && cam.violations.isEmpty,
+             ["said": m.problem ?? "", "left": left.map(\.lastPathComponent), "goodbyes": cam.politeEnds, "result": m.result])
+        cam.shutDown()
+        how = .init(); how.hangsUpAfterPieces = 4
+        cam = camera(how)
+        await m.connect()
+        _ = await until(10) { m.listed }
+        await m.copy(m.newOnes)
+        step("says that the camera hung up", m.phase == .idle && m.problem == Tx.t("e.closed") && !m.rows.isEmpty, ["said": m.problem ?? "", "result": m.result])
+        await picture("6_hung_up")
+        cam.shutDown()
+
+        if let d = try? JSONSerialization.data(withJSONObject: ["pass": ok, "steps": steps], options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: report) }
+        for s in steps where s["pass"] as? Bool != true { print("FAIL: \(s)") }
+        print("self-test: \(steps.count) steps, \(ok ? "ok" : "FAILED")")
+        return ok
+    }
+}

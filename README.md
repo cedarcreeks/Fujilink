@@ -1,0 +1,69 @@
+# Fujilink
+
+<img src="brand/icon_1024.png" width="120" alt="Fujilink's icon: a fish on a plaque, sending a signal">
+
+[![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
+
+Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi. What XApp does on a phone.
+
+**It only reads.** Fujilink cannot delete, rename, format, change a setting or a recipe, set the clock or touch the firmware:
+it has no way of saying it. The orders it knows are a closed list of twelve, and before any byte reaches the camera a second,
+separate list checks it again ([what it says to the camera](docs/PROTOCOL.md)). On the Mac it runs in macOS's sandbox, has no
+account and never goes to the internet ([security](SECURITY.md)).
+
+> **0.1, not yet tried with a real camera**, only with a simulated one. There is no download until it has been: for now, it is
+> built from here.
+
+<img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
+
+## How to use it
+
+1. On the camera: ▶, MENU, **WIRELESS COMMUNICATION**.
+2. On the Mac: in the Wi-Fi menu, choose the network that starts with **FUJIFILM**.
+3. In Fujilink: **Connect**, and OK on the camera if it asks.
+
+Choose photos and press **Copy**, or press **Copy new** for everything that is not on the Mac yet. They go to
+`Pictures/Fujilink`, in a folder per day. A photo is checked before it gets its name, and nothing on the Mac is ever replaced.
+
+- While the Mac is on the camera's network it has no internet.
+- For full-size photos, **RESIZE IMAGE FOR SMARTPHONE** must be off on the camera. Fujilink warns when a photo arrives smaller.
+- The first time, macOS asks whether Fujilink may find devices on the local network. It needs a yes.
+
+## Cameras
+
+Written for the **X-T30 II**. Other X and GFX cameras with a button or menu for WIRELESS COMMUNICATION speak the same language,
+with differences that the program detects. Those that pair with the phone over Bluetooth (X100VI, X-T30 III) hide their network and only
+give its password to the phone: not yet.
+
+| camera | JPEG | RAF | film |
+|---|---|---|---|
+| none so far | | | |
+
+If you try yours, [say how it went](https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml). Do not
+count on RAF files: other projects have found that these cameras give only JPEGs over Wi-Fi, and RAFs by cable. If yours gives
+them, Fujilink copies them.
+
+## From the terminal
+
+```bash
+fujilink-cli look                # introduces itself, reads what the camera says of itself, and leaves
+fujilink-cli list
+fujilink-cli copy ~/Pictures/Trip
+```
+
+`--simulate` uses a camera that is not there, also with the window: `swift run Fujilink --simulate`. Every session leaves its log in `~/Library/Logs/Fujilink`.
+
+## Building it
+
+macOS 13 or later, with the Command Line Tools (`xcode-select --install`); Xcode is not needed, and there is nothing else to download.
+
+```bash
+git clone https://github.com/cedarcreeks/Fujilink.git && cd Fujilink
+bash scripts/package.sh          # leaves it in build/Fujilink.app
+bash scripts/verify.sh --app     # all the checks, about a minute
+```
+
+A change that adds an order to what the camera may hear needs a reason, its place in both lists and in `docs/PROTOCOL.md`, and
+does not go in if the order writes.
+
+MIT License. [Not affiliated with FUJIFILM](NOTICE.md), nor with other projects called FujiLink.

@@ -1,0 +1,62 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+/// A made-up card for the simulated camera: gradients with a horizon, as photos, two RAWs and a film. For trying the app
+/// and its tests without a camera.
+public enum SampleCard {
+    public static func jpeg(_ w: Int, _ h: Int, hue: Double) -> [UInt8] {
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        func colour(_ s: Double, _ v: Double, _ dh: Double = 0) -> CGColor {
+            // hue, saturation and value to red, green and blue
+            let k = { (n: Double) in (n + (hue + dh) * 6).truncatingRemainder(dividingBy: 6) }
+            let f = { (n: Double) in v - v * s * max(0, min(k(n), 4 - k(n), 1)) }
+            return CGColor(srgbRed: f(5), green: f(3), blue: f(1), alpha: 1)
+        }
+        let sky = CGGradient(colorsSpace: nil, colors: [colour(0.25, 0.95, 0.08), colour(0.6, 0.7)] as CFArray, locations: [0, 1])!
+        c.drawLinearGradient(sky, start: CGPoint(x: 0, y: Double(h) * 0.35), end: CGPoint(x: 0, y: Double(h)), options: [.drawsBeforeStartLocation])
+        c.setFillColor(colour(0.5, 0.28))
+        c.move(to: .zero)
+        for x in stride(from: 0, through: w, by: max(1, w / 60)) {
+            c.addLine(to: CGPoint(x: Double(x), y: Double(h) * (0.3 + 0.06 * sin(Double(x) / Double(w) * 9 + hue * 20))))
+        }
+        c.addLine(to: CGPoint(x: w, y: 0))
+        c.fillPath()
+        let d = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        CGImageDestinationFinalize(dest)
+        return [UInt8](d as Data)
+    }
+
+    /// The outside of a RAF: its header and a preview; the sensor's data are not a photo.
+    public static func raf(preview: [UInt8], sensor: [UInt8]) -> [UInt8] {
+        func be(_ v: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(v >> $0 & 0xFF) } }
+        let head = 0x94, notes = 100
+        var b = Array("FUJIFILMCCD-RAW 0201FF000000".utf8)
+        b += [UInt8](repeating: 0, count: 0x54 - b.count)
+        b += be(head) + be(preview.count) + be(head + preview.count) + be(notes) + be(head + preview.count + notes) + be(sensor.count)
+        b += [UInt8](repeating: 0, count: head - b.count)
+        return b + preview + [UInt8](repeating: 9, count: notes) + sensor
+    }
+
+    public static func film(_ data: [UInt8]) -> [UInt8] {
+        func box(_ k: String, _ d: [UInt8]) -> [UInt8] { [24, 16, 8, 0].map { UInt8((d.count + 8) >> $0 & 0xFF) } + Array(k.utf8) + d }
+        return box("ftyp", Array("qt  ".utf8)) + box("mdat", data) + box("moov", [UInt8](repeating: 3, count: 300))
+    }
+
+    public static func files(_ count: Int = 24) -> [UInt32: SimulatedCamera.File] {
+        var out: [UInt32: SimulatedCamera.File] = [:]
+        for n in 1...count {
+            let hue = Double(n * 37 % 100) / 100, photo = jpeg(1200, 800, hue: hue), mini = jpeg(160, 120, hue: hue)
+            let day = String(format: "202612%02dT1%d%02d00", 18 + (n - 1) * 5 / count, n % 10, n % 60)
+            var name = String(format: "DSCF%04d.JPG", 8900 + n), data = photo
+            let noise = { (k: Int) in (0..<k).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ n) } }
+            if n % 8 == 3 { (name, data) = (String(format: "DSCF%04d.RAF", 8900 + n), raf(preview: jpeg(300, 200, hue: hue), sensor: noise(6_000_000))) }
+            if n == 6 { (name, data) = (String(format: "DSCF%04d.MOV", 8900 + n), film(noise(9_000_000))) }
+            out[UInt32(n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800)
+        }
+        return out
+    }
+}

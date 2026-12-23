@@ -1,0 +1,509 @@
+// The checks that need no camera: `bash scripts/verify.sh` runs them. The Command Line Tools have no XCTest, so this is a
+// plain executable that counts failures and exits non-zero.
+import CoreGraphics
+import Darwin
+import Foundation
+import ImageIO
+@testable import FujilinkKit
+import FujilinkUI
+
+// /var is a link to /private/var: the real path, so that what is listed starts with it
+let tmp = URL(fileURLWithPath: String(cString: realpath(NSTemporaryDirectory(), nil)!)).appendingPathComponent("fujilink-checks-\(getpid())")
+try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+var failures = 0, checks = 0
+func check(_ ok: Bool, _ what: @autoclosure () -> String) {
+    checks += 1
+    if !ok { failures += 1; print("FAIL: \(what())") }
+}
+
+/// A small, seeded generator, so a failing case can be replayed (SplitMix64).
+struct Rng {
+    var s: UInt64
+    mutating func next() -> UInt64 {
+        s &+= 0x9E37_79B9_7F4A_7C15
+        var z = s
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    mutating func int(_ r: ClosedRange<Int>) -> Int { r.lowerBound + Int(next() % UInt64(r.count)) }
+    mutating func bool(_ oneIn: Int = 2) -> Bool { int(1...oneIn) == 1 }
+    mutating func bytes(_ n: Int) -> [UInt8] { (0..<n).map { _ in UInt8(truncatingIfNeeded: next()) } }
+}
+
+// MARK: - What may go out
+
+/// Everything a camera of this program may ever hear, written here a third time.
+let allowedOrders: Set<UInt16> = [0x1002, 0x1003, 0x1007, 0x1008, 0x100A, 0x1015, 0x1016, 0x101B, 0x9050, 0x9053, 0x9054, 0x9055]
+let allowedSwitches: Set<UInt32> = [0xDF00, 0xDF01, 0xDF22, 0xDF25, 0xDF28, 0xD226, 0xD227]
+
+do {
+    let wall = Firewall()
+    func command(_ code: UInt16, _ p: [UInt32]) -> [UInt8] { Wire.container(.command, code: code, transaction: 7, content: p.flatMap { Wire.bytes($0) }) }
+    // every order number there is, with the parameters any of the good ones takes
+    let shapes: [[UInt32]] = [[], [1], [5], [0xD212], [0xFFFF_FFFF, 0, 0], [5, 0, 512], [0, 30000], [0x1000_0001], [0, 0, 0, 0]]
+    var passed: Set<UInt16> = []
+    for code in UInt16.min...UInt16.max where shapes.contains(where: { wall.refusal(command(code, $0)) == nil }) { passed.insert(code) }
+    check(passed == allowedOrders.subtracting([0x1016]), "the firewall lets through \(passed.map { String($0, radix: 16) }.sorted())")
+    // every property, read and set
+    var read = 0, set: Set<UInt32> = []
+    for prop in UInt32(0)...0xFFFF {
+        if wall.refusal(command(0x1015, [prop])) == nil { read += 1 }
+        for v in [UInt16(0), 1, 2, 5, 6, 11, 20] {
+            if wall.refusal(command(0x1016, [prop]) + Wire.container(.data, code: 0x1016, transaction: 7, content: Wire.bytes(v))) == nil { set.insert(prop) }
+        }
+    }
+    check(read == Order.Property.allCases.count, "\(read) properties can be read and the list has \(Order.Property.allCases.count)")
+    check(set == [0xDF00, 0xDF01, 0xD226, 0xD227], "these can be set: \(set.map { String($0, radix: 16) })")
+    func setting(_ prop: UInt32, _ v: [UInt8]) -> [UInt8] { command(0x1016, [prop]) + Wire.container(.data, code: 0x1016, transaction: 7, content: v) }
+    for (prop, good) in [(UInt32(0xDF00), [6]), (0xDF01, [2, 11, 20]), (0xD226, [0, 2]), (0xD227, [0, 1])] as [(UInt32, [Int])] {
+        let ok = (0...0xFFFF).filter { wall.refusal(setting(prop, Wire.bytes(UInt16($0)))) == nil }
+        check(ok == good, "\(String(prop, radix: 16)) can be set to \(ok.prefix(9))")
+        check(wall.refusal(setting(prop, Wire.bytes(UInt32(good[0])))) != nil, "\(String(prop, radix: 16)): four bytes instead of two")
+    }
+    var heard = Firewall()
+    let four = Wire.bytes(UInt32(4))
+    check(heard.refusal(setting(0xDF28, four)) != nil, "a version nobody has said can be sent")
+    heard.heard(0xDF28, four)
+    check(heard.refusal(setting(0xDF28, four)) == nil, "the version the camera said cannot be sent back")
+    check(heard.refusal(setting(0xDF28, Wire.bytes(UInt32(5)))) != nil && heard.refusal(setting(0xDF25, four)) != nil, "a version changed on the way")
+    check(wall.refusal(command(0x101B, [1, 0, 0x10_0001])) != nil && wall.refusal(command(0x101B, [1, 0, 0])) != nil, "pieces of any length")
+    // content where there should be none, an order hidden behind another, and cut orders
+    check(wall.refusal(command(0x1008, [1]) + command(0x100B, [1])) != nil, "an order hidden behind another")
+    check(wall.refusal(command(0x1008, [1]) + Wire.container(.data, code: 0x1008, transaction: 7, content: [1])) != nil, "content in a reading")
+    check(wall.refusal(setting(0xD227, [1, 0]) + [0]) != nil, "bytes after a switch")
+    check(wall.refusal(Array(command(0x1008, [1]).dropLast())) != nil && wall.refusal([]) != nil, "a cut order")
+
+    // everything `Order` can say passes; random bytes do not; and a good order with a bit changed is still harmless or is stopped
+    var r = Rng(s: 1)
+    for p in Order.Version.allCases { heard.heard(p.rawValue, four) }
+    func anyOrder() -> Order {
+        switch r.int(0...12) {
+        case 0: return .openSession
+        case 1: return .closeSession
+        case 2: return .read(Order.Property.allCases[r.int(0...Order.Property.allCases.count - 1)])
+        case 3: return .set(.gallery(Order.Gallery.allCases[r.int(0...2)]))
+        case 4: return .set(.agree(Order.Version.allCases[r.int(0...2)], four))
+        case 5: return .set(r.bool() ? .wholePhotos(r.bool()) : .realSizes(r.bool()))
+        case 6: return .handles
+        case 7: return .info(UInt32(truncatingIfNeeded: r.next()))
+        case 8: return .thumbnail(UInt32(truncatingIfNeeded: r.next()))
+        case 9: return .part(UInt32(truncatingIfNeeded: r.next()), offset: UInt32(truncatingIfNeeded: r.next()), length: UInt32(r.int(1...Int(Order.window))))
+        case 10: return .set(.remoteAccess)
+        case 11: return r.bool() ? .galleryFirstInfo : .galleryFirstThumbnail
+        default: return r.bool() ? .galleryFilters : .galleryDates
+        }
+    }
+    var refused = 0, strange = 0, through = 0
+    for _ in 0..<20_000 {
+        let good = anyOrder().packet(transaction: UInt32(truncatingIfNeeded: r.next()))
+        if heard.refusal(good) != nil { refused += 1 }
+        var b = good
+        b[r.int(0...b.count - 1)] ^= UInt8(1 << r.int(0...7))
+        if heard.refusal(b) == nil {
+            through += 1
+            let code = Wire.u16(b, 6)
+            if !allowedOrders.contains(code) || (code == 0x1016 && !allowedSwitches.contains(Wire.u32(b, 12))) { strange += 1 }
+        }
+        if heard.refusal(r.bytes(r.int(0...90))) == nil { strange += 1 }
+    }
+    check(refused == 0, "\(refused) good orders are refused")
+    check(strange == 0 && through > 1000, "\(strange) altered orders get through (of \(through))")
+}
+
+// The same wall, where it counts: what no `Order` can say is asked of the socket itself, with a camera listening
+func forbidden(_ port: UInt16) {
+    let log = SessionLog(folder: nil), link = Link(log: log, stop: Stop())
+    do {
+        try link.connect(host: "127.0.0.1", port: port, timeout: 1)
+        _ = try link.greet(name: "x", timeout: 1, pause: 0)
+        try link.send(.openSession, timeout: 1)
+    } catch { return check(false, "the wall's camera: \(error)") }
+    for (what, b) in [("delete", Wire.container(.command, code: 0x100B, transaction: 2, content: Wire.bytes(UInt32(1)) + Wire.bytes(UInt32(0)))),
+                      ("format", Wire.container(.command, code: 0x100F, transaction: 2, content: Wire.bytes(UInt32(1)))),
+                      ("set the clock", Wire.container(.command, code: 0x1016, transaction: 2, content: Wire.bytes(UInt32(0x5011)))
+                        + Wire.container(.data, code: 0x1016, transaction: 2, content: Wire.string("20200101T000000")))] {
+        do { try link.send(b, what); check(false, "it lets \(what) out") } catch {
+            if case LinkError.forbidden = error {} else { check(false, "\(what): \(error)") }
+        }
+    }
+    check((try? link.send(.read(.events), timeout: 1)) != nil, "after a refusal the conversation does not go on")
+    link.close()
+    check(log.lines.filter { $0.contains("REFUSED") }.count == 3, "a refusal is not in the log")
+}
+
+// MARK: - A camera that is not there
+
+func jpeg(_ w: Int, _ h: Int, _ seed: UInt64) -> [UInt8] {
+    var r = Rng(s: seed)
+    let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let px = c.data!.bindMemory(to: UInt8.self, capacity: c.bytesPerRow * h)
+    for i in 0..<c.bytesPerRow * h { px[i] = UInt8(truncatingIfNeeded: r.next()) }
+    let d = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, c.makeImage()!, nil)
+    CGImageDestinationFinalize(dest)
+    return [UInt8](d as Data)
+}
+func raf(_ preview: [UInt8], _ sensor: [UInt8]) -> [UInt8] {
+    func be(_ v: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(v >> $0 & 0xFF) } }
+    let head = 0x94, notes = 100
+    var b = Array("FUJIFILMCCD-RAW 0201FF000000".utf8)
+    b += [UInt8](repeating: 0, count: 0x54 - b.count)
+    b += be(head) + be(preview.count) + be(head + preview.count) + be(notes) + be(head + preview.count + notes) + be(sensor.count)
+    b += [UInt8](repeating: 0, count: head - b.count)
+    return b + preview + [UInt8](repeating: 9, count: notes) + sensor
+}
+func film(_ n: Int) -> [UInt8] {
+    func box(_ k: String, _ d: [UInt8]) -> [UInt8] { [24, 16, 8, 0].map { UInt8((d.count + 8) >> $0 & 0xFF) } + Array(k.utf8) + d }
+    var r = Rng(s: 3)
+    return box("ftyp", Array("qt  ".utf8)) + box("mdat", r.bytes(n)) + box("moov", r.bytes(300))
+}
+do {
+    let cam = SimulatedCamera(files: [:])!
+    forbidden(cam.port)
+    usleep(20_000)
+    check(cam.violations.isEmpty && cam.orders.map(\.code) == [0x1002, 0x1015], "the camera heard \(cam.violations) \(cam.orders.map(\.code))")
+    cam.shutDown()
+}
+var rng = Rng(s: 20261223)
+let photo = jpeg(900, 600, 1), small = jpeg(300, 200, 2), miniature = jpeg(160, 120, 3)
+let card: [UInt32: SimulatedCamera.File] = [
+    1: .init(name: "DSCF0001.JPG", date: "20261220T101112", data: photo, thumbnail: miniature, width: 900, height: 600),
+    2: .init(name: "DSCF0002.RAF", date: "20261220T101113", data: raf(small, rng.bytes(2_300_001)), thumbnail: miniature, width: 900, height: 600),
+    3: .init(name: "DSCF0003.MOV", date: "20261221T090000", data: film(700_001), thumbnail: miniature, width: 1920, height: 1080),
+    40: .init(name: "DSCF0004.JPG", date: "20261222T235959", data: jpeg(640, 420, 4), thumbnail: miniature, width: 640, height: 420),
+]
+
+struct Result {
+    var error: Error?
+    var outcomes: [UInt32: Copier.Outcome] = [:]
+    var session: CameraSession, camera: SimulatedCamera, folder: URL
+    var steps: [CameraSession.Step] = []
+    var last: LinkError? { error as? LinkError }
+}
+/// Opens the simulated camera, copies `which` (all by default) and closes, as the app does.
+func visit(_ how: SimulatedCamera.Behaviour = .init(), card: [UInt32: SimulatedCamera.File] = card, which: [UInt32]? = nil, folder: URL? = nil,
+           gallery: Order.Gallery? = nil, during: ((CameraSession, Int) -> Void)? = nil) -> Result {
+    let cam = SimulatedCamera(files: card, behaviour: how)!
+    defer { cam.shutDown() }
+    var s = CameraSession.Settings()
+    s.host = "127.0.0.1"; s.port = cam.port; s.settle = 0; s.pollEvery = 0.01; s.gallery = gallery
+    (s.answerTimeout, s.pieceTimeout, s.acceptTimeout) = (0.4, 0.4, 1.5)
+    let session = CameraSession(settings: s, log: SessionLog(folder: nil))
+    let folder = folder ?? tmp.appendingPathComponent(UUID().uuidString)
+    var out = Result(session: session, camera: cam, folder: folder)
+    do {
+        try session.open { out.steps.append($0) }
+        for h in which ?? session.handles {
+            out.outcomes[h] = try Copier(folder: folder).copy(h, from: session) { n, _ in during?(session, n) }
+        }
+    } catch { out.error = error }
+    session.close()
+    usleep(20_000)
+    return out
+}
+func files(_ u: URL) -> [String: Data] {
+    var out: [String: Data] = [:]
+    for case let f as URL in FileManager.default.enumerator(at: u, includingPropertiesForKeys: [.isRegularFileKey]) ?? .init()
+    where (try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+        out[String(f.path.dropFirst(u.path.count + 1))] = try? Data(contentsOf: f)
+    }
+    return out
+}
+func whole(_ r: Result, _ what: String, gallery: Order.Gallery) {
+    check(r.error == nil, "\(what): \(r.error.map { "\($0)" } ?? "")\n\(r.session.log.lines.suffix(6).joined(separator: "\n"))")
+    check(r.session.gallery == gallery && r.session.handles == [40, 3, 2, 1], "\(what): gallery \(String(describing: r.session.gallery)), files \(r.session.handles)")
+    let got = files(r.folder)
+    check(Set(got.keys) == ["2026-12-20/DSCF0001.JPG", "2026-12-20/DSCF0002.RAF", "2026-12-21/DSCF0003.MOV", "2026-12-22/DSCF0004.JPG"], "\(what): \(got.keys.sorted())")
+    for f in card.values { check(got.contains { $0.key.hasSuffix(f.name) && $0.value == Data(f.data) }, "\(what): \(f.name) is not identical") }
+    check(r.camera.violations.isEmpty, "\(what): \(r.camera.violations)")
+    check(r.camera.politeEnds == 1, "\(what): \(r.camera.politeEnds) polite goodbyes")
+}
+
+do {
+    let r = visit()
+    whole(r, "current camera", gallery: .current)
+    check(r.session.cameraName == "X-T30 II", "the camera is called \(r.session.cameraName)")
+    check(r.steps == [.connecting, .greeting, .openingGallery, .ready], "steps: \(r.steps)")
+    check(r.outcomes.values.allSatisfy { if case .copied(_, reduced: false) = $0 { return true } else { return false } }, "outcomes: \(r.outcomes)")
+    let when = try? FileManager.default.attributesOfItem(atPath: r.folder.appendingPathComponent("2026-12-22/DSCF0004.JPG").path)[.modificationDate] as? Date
+    check(when == Item.date("20261222T235959"), "the copy keeps its date: \(String(describing: when))")
+    // a second visit copies nothing again, and what is there is not touched
+    let again = visit(folder: r.folder)
+    check(again.error == nil && again.outcomes.values.allSatisfy { if case .alreadyThere = $0 { return true } else { return false } }, "again: \(again.outcomes)")
+    check(!again.camera.orders.contains { $0.code == 0x101B }, "it reads again what it already has")
+    // the same name with other contents: both stay
+    var other = card
+    other[1]!.data = jpeg(900, 600, 77)
+    let third = visit(card: other, which: [1], folder: r.folder)
+    let now = files(r.folder)
+    check(third.error == nil && now["2026-12-20/DSCF0001.JPG"] == Data(photo) && now["2026-12-20/DSCF0001 (2).JPG"] == Data(other[1]!.data), "same name: \(now.keys.sorted())")
+}
+do {
+    var b = SimulatedCamera.Behaviour()
+    b.remoteVersion = 0x2_0004; b.galleryVersion = nil
+    whole(visit(b), "camera from before the current app", gallery: .remote)
+    b = .init(); b.refusesGalleries = [20]
+    whole(visit(b), "says no to the current gallery", gallery: .remote)
+    b.refusesGalleries = [20, 11]
+    whole(visit(b), "says no to two", gallery: .all)
+    b.refusesGalleries = [20, 11, 2]
+    let no = visit(b)
+    check(no.last == .answered(0x201C, "set gallery(FujilinkKit.Order.Gallery.all) DF01=02 00"), "says no to all: \(String(describing: no.error))")
+    check(no.camera.politeEnds == 1 && no.camera.violations.isEmpty, "says no to all: goodbyes \(no.camera.politeEnds)")
+    b = .init(); b.state = 2; b.remoteVersion = nil; b.galleryVersion = nil
+    whole(visit(b), "old camera", gallery: .all)
+    whole(visit(gallery: .remote), "chosen by hand", gallery: .remote)
+    b = .init(); b.waitsForOK = 3; b.busyGreetings = 2; b.busySwitches = 2
+    let slow = visit(b)
+    whole(slow, "slow and asks for OK", gallery: .current)
+    check(slow.steps == [.connecting, .greeting, .waitingForOK, .openingGallery, .ready], "steps: \(slow.steps)")
+    b = .init(); b.cutsPieces = true
+    whole(visit(b), "cuts the pieces", gallery: .current)
+    b = .init(); b.misplacesLength = true
+    whole(visit(b), "the length in another place", gallery: .current)
+    // no list: the files are taken as 1…n
+    b = .init(); b.state = 2; b.refusesHandles = true
+    let seq: [UInt32: SimulatedCamera.File] = [1: card[1]!, 2: card[40]!]
+    let blind = visit(b, card: seq)
+    check(blind.error == nil && blind.session.handles == [2, 1] && files(blind.folder).count == 2, "no list: \(blind.session.handles)")
+    // an empty card
+    let empty = visit(card: [:])
+    check(empty.error == nil && empty.session.handles.isEmpty && empty.camera.politeEnds == 1, "empty card: \(String(describing: empty.error))")
+}
+
+// MARK: - Things that go wrong: an error that says what, nothing half done, nothing said to the camera that should not be
+
+do {
+    typealias B = SimulatedCamera.Behaviour
+    func bad(_ what: String, _ edit: (inout B) -> Void, polite: Bool, _ expected: (Error) -> Bool) {
+        var b = B()
+        edit(&b)
+        let t0 = Date(), r = visit(b, which: [2])
+        check(r.error.map(expected) == true, "\(what): \(r.error.map { "\($0)" } ?? "no error")")
+        check(files(r.folder).isEmpty, "\(what): left \(files(r.folder).keys.sorted())")
+        check(r.camera.violations.isEmpty, "\(what): \(r.camera.violations)")
+        check((r.camera.politeEnds == 1) == polite, "\(what): \(r.camera.politeEnds) polite goodbyes")
+        check(-t0.timeIntervalSinceNow < 3, "\(what): took \(-t0.timeIntervalSinceNow) s")
+    }
+    func isTimeout(_ e: Error) -> Bool { if case LinkError.timedOut = e { return true } else { return false } }
+    func isGarbled(_ e: Error) -> Bool { if case LinkError.garbled = e { return true } else { return false } }
+    bad("nobody presses OK", { $0.waitsForOK = 1_000_000 }, polite: true, isTimeout)
+    bad("silent when the gallery opens", { $0.silentTo = 0x9054 }, polite: false, isTimeout)
+    bad("silent in the middle of a photo", { $0.silentTo = 0x101B }, polite: false, isTimeout)
+    bad("hangs up", { $0.hangsUpAfterPieces = 1 }, polite: false) { $0 as? LinkError == .closed }
+    bad("the file ends early", { $0.endsAt = 1_500_000 }, polite: true, isGarbled)
+    bad("answers another order", { $0.confusesPiece = 2 }, polite: false, isGarbled)
+    bad("an answer without end", { $0.absurdLength = 0xFFFF_FFF0 }, polite: false, isGarbled)
+    bad("the file changes", { $0.cutsPieces = true; $0.unstable = true }, polite: true) { "\($0)".contains("changed while") }
+    bad("more than asked for", { $0.overflowsPiece = 2 }, polite: true) { "\($0)".contains("more bytes than asked for") }
+    // stopping: the piece on its way arrives, the camera is told goodbye, and nothing is left
+    let r = visit(which: [2]) { s, _ in s.stop.raise() }
+    check(r.last == .cancelled && files(r.folder).isEmpty && r.camera.politeEnds == 1, "stopped: \(String(describing: r.error)), \(r.camera.politeEnds)")
+    // another program puts a file with that name while ours arrives: it stays, and ours goes
+    let dir = tmp.appendingPathComponent(UUID().uuidString), theirs = dir.appendingPathComponent("2026-12-20/DSCF0002.RAF")
+    let race = visit(which: [2], folder: dir) { _, _ in try? Data([1, 2, 3]).write(to: theirs) }
+    if case CopyError.disk? = race.error {} else { check(false, "a name taken meanwhile: \(String(describing: race.error))") }
+    check(files(dir) == ["2026-12-20/DSCF0002.RAF": Data([1, 2, 3])], "a name taken meanwhile: \(files(dir))")
+    // the miniatures, each asked for after its details, and what is not one
+    var mixed = card
+    mixed[3]!.thumbnail = [UInt8](repeating: 7, count: 500)
+    mixed[2]!.thumbnail = []
+    let mini = SimulatedCamera(files: mixed)!
+    var ms = CameraSession.Settings()
+    (ms.host, ms.port, ms.settle, ms.answerTimeout, ms.pieceTimeout) = ("127.0.0.1", mini.port, 0, 0.4, 0.4)
+    let look = CameraSession(settings: ms, log: SessionLog(folder: nil))
+    do {
+        try look.open()
+        for h in [UInt32(1), 40] { check(try look.thumbnail(h) == Data(miniature), "the miniature of \(h)") }
+        check(try look.thumbnail(2) == nil && look.thumbnail(3) == nil, "a miniature that is none")
+    } catch { check(false, "miniatures: \(error)") }
+    look.close()
+    mini.shutDown()
+    // small copies are told apart
+    var b = B(); b.alwaysReduced = small
+    let red = visit(b, which: [1])
+    if case .copied(_, reduced: true)? = red.outcomes[1] {} else { check(false, "a small copy passes for the photo: \(red.outcomes)") }
+    // damage inside the file
+    var c = card
+    c[1]!.data = Array(photo.prefix(photo.count * 2 / 3))
+    c[2]!.data = Array(card[2]!.data.prefix(2_000_000))
+    c[3]!.data = Array(card[3]!.data.dropLast(50))
+    for h in [UInt32(1), 2, 3] {
+        let d = visit(card: c, which: [h])
+        if case CopyError.damaged? = d.error {} else { check(false, "damaged \(h): \(String(describing: d.error))") }
+        check(files(d.folder).isEmpty && d.camera.politeEnds == 1, "damaged \(h): left \(files(d.folder).keys)")
+    }
+    // a name that tries to go elsewhere
+    for n in ["../../evil.JPG", "/etc/x.JPG", ".hidden", "a/b", "ñ.JPG", ""] {
+        let e = visit(card: [9: .init(name: n, date: "20261220T101112", data: photo, width: 900, height: 600)])
+        check(e.error == nil && files(e.folder).keys.sorted() == ["2026-12-20/photo-9"], "name «\(n)»: \(files(e.folder).keys) \(String(describing: e.error))")
+    }
+    let undated = visit(card: [9: .init(name: "A.JPG", date: "2", data: photo, width: 900, height: 600)])
+    check(files(undated.folder).keys.sorted() == ["no date/A.JPG"], "without date: \(files(undated.folder).keys)")
+    // nobody there
+    var s = CameraSession.Settings(); s.host = "127.0.0.1"; s.port = 9; s.connectTimeout = 1
+    do { try CameraSession(settings: s, log: SessionLog(folder: nil)).open(); check(false, "opens nothing") } catch {
+        if case LinkError.cannotConnect = error {} else { check(false, "nobody there: \(error)") }
+    }
+}
+
+// Any mixture of faults: whatever happens, no order out of the list, no wrong copy with a good name, nothing left halfway
+do {
+    var copied = 0, failed = 0
+    let little: [UInt32: SimulatedCamera.File] = [
+        1: .init(name: "A.JPG", date: "20261220T101112", data: small, thumbnail: miniature, width: 300, height: 200),
+        2: .init(name: "B.RAF", date: "20261220T101112", data: raf(small, rng.bytes(1_200_000)), thumbnail: miniature, width: 300, height: 200),
+    ]
+    let lock = NSLock()
+    let seeds = (0..<240).map { _ in rng.next() }
+    DispatchQueue.concurrentPerform(iterations: seeds.count) { k in
+        var r = Rng(s: seeds[k]), b = SimulatedCamera.Behaviour()
+        if r.bool(4) { b.state = 2 }
+        if r.bool(3) { b.remoteVersion = r.bool() ? nil : 0x2_0004 }
+        if r.bool(3) { b.galleryVersion = nil }
+        for g in [UInt16(20), 11, 2] where r.bool(4) { b.refusesGalleries.insert(g) }
+        b.refusesHandles = r.bool(6); b.busyGreetings = r.int(0...3); b.busySwitches = r.int(0...2); b.waitsForOK = r.int(0...2)
+        b.cutsPieces = r.bool(3); b.unstable = r.bool(12)
+        if r.bool(10) { b.silentTo = Array(allowedOrders)[r.int(0...allowedOrders.count - 1)] }
+        if r.bool(8) { b.hangsUpAfterPieces = r.int(0...4) }
+        if r.bool(10) { b.endsAt = r.int(0...900_000) }
+        if r.bool(10) { b.confusesPiece = r.int(1...3) }
+        let stopAt = r.bool(8) ? r.int(0...1_000_000) : Int.max
+        let v = visit(b, card: little) { s, n in if n > stopAt { s.stop.raise() } }
+        let got = files(v.folder)
+        lock.withLock {
+            check(v.camera.violations.isEmpty, "seed \(seeds[k]): \(v.camera.violations) with \(b)")
+            for (n, d) in got { check(little.values.contains { n.hasSuffix($0.name) && Data($0.data) == d }, "seed \(seeds[k]): \(n) is wrong, with \(b)") }
+            check(v.error != nil || got.count == 2, "seed \(seeds[k]): \(got.count) copies and no error, with \(b)")
+            if v.error == nil { copied += 1 } else { failed += 1 }
+        }
+    }
+    check(copied > 40 && failed > 40, "the mixture is not one: \(copied) good, \(failed) bad")
+}
+
+// The judge sees: a camera of these that is asked to delete says so
+do {
+    let cam = SimulatedCamera(files: card)!
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    var a = sockaddr_in()
+    a.sin_family = sa_family_t(AF_INET); a.sin_port = cam.port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+    _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    let say = Wire.greeting(name: "x") + Order.openSession.packet(transaction: 1) + Wire.container(.command, code: 0x100B, transaction: 2, content: Wire.bytes(UInt32(1)))
+        + Wire.container(.command, code: 0x1015, transaction: 3, content: Wire.bytes(UInt32(0x5001)))
+    _ = say.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
+    usleep(100_000)
+    close(fd)
+    check(cam.violations == ["asked to delete (100b)", "reads 5001"], "the simulated camera does not notice: \(cam.violations)")
+    cam.shutDown()
+}
+
+// MARK: - What is written down
+
+do {
+    let folder = tmp.appendingPathComponent("logs")
+    let cam = SimulatedCamera(name: "X-T30 II-1A2B", files: card)!
+    var s = CameraSession.Settings()
+    (s.host, s.port, s.settle) = ("127.0.0.1", cam.port, 0)
+    let session = CameraSession(settings: s, log: SessionLog(folder: folder))
+    try? session.open()
+    _ = try? Copier(folder: URL(fileURLWithPath: "/dev/null/\(SessionLog.home)")).copy(1, from: session)
+    session.log.write("in \(SessionLog.home)/Pictures")
+    session.close()
+    cam.shutDown()
+    let text = files(folder).values.map { String(decoding: $0, as: UTF8.self) }.joined()
+    check(text.contains("camera: X-T30 II-…") && text.contains("in ~/Pictures"), "the log: \(text.prefix(300))")
+    // the simulated camera's own number is 5A sixteen times
+    for private_ in ["1A2B", "5A 5A", SessionLog.home] { check(!text.contains(private_), "the log says «\(private_)»") }
+}
+
+// MARK: - Files
+
+// What arrives may be anything (an open network, a false camera): it is judged without falling over
+do {
+    func be(_ v: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(v >> $0 & 0xFF) } }
+    let u = tmp.appendingPathComponent("hostile"), lock = NSLock()
+    try! Data(card[2]!.data.prefix(0x94) + [0xFF]).write(to: u)
+    // a preview of one byte at the very end of the file
+    var end = Array(card[2]!.data.prefix(0x94)) + [0xFF]
+    for at in [0x54, 0x5C, 0x64] { end.replaceSubrange(at..<at + 8, with: be(0x94) + be(1)) }
+    try! Data(end).write(to: u)
+    check(FileCheck.raf(u) != nil, "a RAF without a preview passes")
+    // a JPEG that says it is 30,000 × 30,000, long enough for macOS to believe it (a short one, it does not open)
+    var huge: [UInt8] = Array(small.dropLast(2)) + [UInt8](repeating: 0x55, count: 4_000_000) + [0xFF, 0xD9]
+    let sof = huge.indices.first { huge[$0] == 0xFF && [0xC0, 0xC1, 0xC2].contains(huge[$0 + 1]) }!
+    huge.replaceSubrange(sof + 5..<sof + 9, with: [0x75, 0x30, 0x75, 0x30])
+    try! Data(huge).write(to: u)
+    check(FileCheck.jpeg(u) == "it says it is larger than any photo", "a photo of 900 million pixels is opened: \(FileCheck.jpeg(u) ?? "good")")
+    check(FileCheck.isSmall(Data(small)) && !FileCheck.isSmall(Data(huge)), "a miniature of 900 million pixels is opened")
+    // a film of empty boxes, for ever
+    try! Data((0..<200_000).flatMap { _ in be(8) + Array("free".utf8) }).write(to: u)
+    check(FileCheck.atoms(u) == "it is not a film", "a film of 200,000 boxes")
+    let good = [Array(card[2]!.data.prefix(3000)), Array(card[3]!.data.prefix(3000)), small], seeds = (0..<600).map { _ in rng.next() }
+    DispatchQueue.concurrentPerform(iterations: seeds.count) { k in
+        var r = Rng(s: seeds[k]), b = good[k % 3]
+        for _ in 0..<r.int(1...12) { b[r.int(0...min(b.count - 1, 0x80))] = [0, 0xFF, 0x7F, UInt8(r.int(0...255))][r.int(0...3)] }
+        if r.bool() { b = Array(b.prefix(r.int(0...b.count))) }
+        let f = tmp.appendingPathComponent("hostile-\(k)")
+        try! Data(b).write(to: f)
+        _ = (FileCheck.raf(f), FileCheck.atoms(f), FileCheck.jpeg(f), FileCheck.isSmall(Data(b)))
+        let info = r.bytes(r.int(0...140))
+        _ = (Item(handle: 1, info: info, realSize: true), CameraSession.events(info), CameraSession.list(info))
+        try? FileManager.default.removeItem(at: f)
+        lock.withLock { check(true, "") }
+    }
+}
+
+do {
+    func put(_ n: String, _ b: [UInt8]) -> URL { let u = tmp.appendingPathComponent(n); try! Data(b).write(to: u); return u }
+    let r = card[2]!.data, m = card[3]!.data
+    for (n, b) in [("a.JPG", photo), ("a.RAF", r), ("a.MOV", m), ("b.JPG", photo + [0, 0, 0]), ("a.XYZ", [1])] {
+        check(FileCheck.problem(put(n, b), named: n) == nil, "\(n) is good: \(FileCheck.problem(put(n, b), named: n) ?? "")")
+    }
+    for (n, b) in [("c.JPG", Array(photo.dropLast(2))), ("c.JPG", Array(photo.prefix(photo.count / 2))), ("c.JPG", []), ("c.JPG", r),
+                   ("c.RAF", Array(r.dropLast())), ("c.RAF", photo), ("c.RAF", []), ("c.MOV", Array(m.dropLast())), ("c.MOV", Array(m.prefix(1000))), ("c.MOV", photo)] {
+        check(FileCheck.problem(put(n, b), named: n) != nil, "\(n) of \(b.count) bytes passes for good")
+    }
+    // the person's own photos, when there are some at hand: FUJILINK_REAL=folder
+    if let real = ProcessInfo.processInfo.environment["FUJILINK_REAL"] {
+        var n = 0
+        for case let f as URL in FileManager.default.enumerator(at: URL(fileURLWithPath: real), includingPropertiesForKeys: nil) ?? .init()
+        where ["jpg", "raf", "mov", "mp4"].contains(f.pathExtension.lowercased()) && n < 200 {
+            n += 1
+            if let p = FileCheck.problem(f, named: f.lastPathComponent) { check(false, "\(f.lastPathComponent): \(p)") }
+        }
+        print("real files looked at: \(n)")
+    }
+}
+
+// MARK: - Words
+
+do {
+    let (en, es) = (Tx.tables[0], Tx.tables[1])
+    check(Set(en.keys) == Set(es.keys), "words in one language only: \(Set(en.keys).symmetricDifference(es.keys).sorted())")
+    // a sentence with one hole more or less than its translation would crash or print nonsense
+    func holes(_ s: String) -> [String] {
+        let r = try! NSRegularExpression(pattern: "%[a-z@]")
+        return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
+    }
+    for (k, v) in en { check(holes(v) == holes(es[k] ?? ""), "\(k): \(holes(v)) and \(holes(es[k] ?? ""))") }
+    let suite = "fujilink-checks-\(getpid())", d = UserDefaults(suiteName: suite)!
+    check(Tx.language(in: d) == .en, "it does not start in English")
+    let all: [Error] = [LinkError.cannotConnect("x"), LinkError.notACamera, LinkError.refusedUs(0x2019), LinkError.timedOut("OK on the camera"), LinkError.timedOut("read"),
+                        LinkError.closed, LinkError.garbled("x"), LinkError.answered(0x2002, "x"), LinkError.forbidden("x"), LinkError.cancelled,
+                        CopyError.damaged("DSCF1.JPG", "x"), CopyError.noRoom("DSCF1.JPG"), CopyError.disk("full")]
+    for l in Language.allCases {
+        d.set(l.rawValue, forKey: Tx.languageKey)
+        let said = all.map { Tx.say($0, in: d) }
+        check(Set(said).count == all.count, "two problems are told with the same words in \(l)")
+        for (e, s) in zip(all, said) { check(s.count > 6 && !s.contains("FujilinkKit") && !s.contains("%"), "\(e) is told as «\(s)»") }
+    }
+    d.removePersistentDomain(forName: suite)
+}
+
+try? FileManager.default.removeItem(at: tmp)
+print("checks: \(checks), failures: \(failures)")
+exit(failures == 0 ? 0 : 1)
