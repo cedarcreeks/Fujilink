@@ -12,7 +12,7 @@ it has no way of saying it. The orders it knows are a closed list of twelve, and
 separate list checks it again ([what it says to the camera](docs/PROTOCOL.md)). On the Mac it runs in macOS's sandbox, has no
 account and never goes to the internet ([security](SECURITY.md)).
 
-> **0.1, tried with one real camera**, an X-T30 II: photos and films arrive whole, at 2.7 MB/s (8 s a photo), which is what the
+> **0.2, tried with one real camera**, an X-T30 II: photos and films arrive whole, at 2.7 MB/s (8 s a photo), which is what the
 > camera's Wi-Fi gives.
 
 <img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
