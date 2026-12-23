@@ -56,12 +56,13 @@ do {
         print("\(session.cameraName): \(session.handles.count) files")
         let copier = what == "copy" ? Copier(folder: URL(fileURLWithPath: args[1])) : nil
         for h in session.handles {
+            // the camera takes long to give lengths: not for the ones that are only passed by
+            if args.count > 2, !args.dropFirst(2).contains(try session.info(h, realSize: false).name) { continue }
             let item = try session.info(h)
             let line = "\(item.name)  \(item.size ?? 0) bytes  \(item.pixels.width)×\(item.pixels.height)"
             guard let copier else { print(line); continue }
-            if args.count > 2, !args.dropFirst(2).contains(item.name) { continue }
             do {
-                switch try copier.copy(h, from: session) {
+                switch try copier.copy(item, from: session) {
                 case let .copied(u, reduced): print("\(line)  → \(u.path)\(reduced ? "  SMALLER than on the camera (its RESIZE IMAGE FOR SMARTPHONE is on)" : "")")
                 case .alreadyThere: print("\(line)  already there")
                 }

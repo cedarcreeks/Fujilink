@@ -270,6 +270,17 @@ do {
     let seq: [UInt32: SimulatedCamera.File] = [1: card[1]!, 2: card[40]!]
     let blind = visit(b, card: seq)
     check(blind.error == nil && blind.session.handles == [2, 1] && files(blind.folder).count == 2, "no list: \(blind.session.handles)")
+    // the newest first, whichever way the camera counts: an X-T30 II gives number 1 to the newest
+    let numbered: [UInt32: SimulatedCamera.File] = [1: card[40]!, 2: card[3]!, 3: card[2]!, 4: card[1]!]
+    for (what, cards, newest) in [("1 is the newest", numbered, [UInt32(1), 2, 3, 4]), ("1 is the oldest", card, [40, 3, 2, 1])] {
+        for g in Order.Gallery.allCases {
+            for oldest in [false, true] {
+                b = .init(); b.listsOldestFirst = oldest
+                let v = visit(b, card: cards, which: [], gallery: g)
+                check(v.error == nil && v.session.handles == newest, "\(what), gallery \(g), list \(oldest ? "from the oldest" : "from the newest"): \(v.session.handles) \(v.error.map { "\($0)" } ?? "")")
+            }
+        }
+    }
     // an empty card
     let empty = visit(card: [:])
     check(empty.error == nil && empty.session.handles.isEmpty && empty.camera.politeEnds == 1, "empty card: \(String(describing: empty.error))")
@@ -318,10 +329,44 @@ do {
     let look = CameraSession(settings: ms, log: SessionLog(folder: nil))
     do {
         try look.open()
-        for h in [UInt32(1), 40] { check(try look.thumbnail(h) == Data(miniature), "the miniature of \(h)") }
-        check(try look.thumbnail(2) == nil && look.thumbnail(3) == nil, "a miniature that is none")
+        let opened = mini.orders.count
+        for h in [UInt32(1), 40] { check(try look.glance(h).thumbnail == Data(miniature), "the miniature of \(h)") }
+        check(try look.glance(2).thumbnail == nil && look.glance(3).thumbnail == nil, "a miniature that is none")
+        // Details are what takes a real camera long: browsing asks for them once per file, without what makes them slow
+        var asked = mini.orders[opened...].filter { [0x1008, 0x100A].contains($0.code) }.map { "\(String($0.code, radix: 16)) \($0.parameters[0])" }
+        check(asked == ["1008 1", "100a 1", "1008 40", "100a 40", "1008 2", "100a 2", "1008 3", "100a 3"], "browsing asks \(asked)")
+        check(!mini.orders.contains { $0.code == 0x1016 && [0xD226, 0xD227].contains($0.parameters[0]) && Wire.u16($0.value, 0) != 0 }, "browsing turns on what makes the camera slow")
+        let seen = try look.glance(1).item
+        check(seen.name == "DSCF0001.JPG" && seen.size == nil && seen.taken == Item.date("20261220T101112") && seen.pixels == (900, 600), "seen at a glance: \(seen)")
+        // copying after browsing: whole, and its details asked for once
+        let before = mini.orders.count, dir = tmp.appendingPathComponent(UUID().uuidString), copier = Copier(folder: dir)
+        check(!copier.has(seen), "it says it has what it has not")
+        _ = try copier.copy(1, from: look)
+        asked = mini.orders[before...].filter { $0.code == 0x1008 }.map { "\($0.parameters[0])" }
+        check(asked == ["1"] && files(dir) == ["2026-12-20/DSCF0001.JPG": Data(photo)], "copying asks for the details of \(asked), copies \(files(dir).keys)")
+        check(copier.has(seen), "it does not know what it has just copied")
+        // what is already here, without its length: neither a reduced copy nor another photo with its name is the photo
+        let copy = dir.appendingPathComponent("2026-12-20/DSCF0001.JPG")
+        try Data(small).write(to: copy)
+        try FileManager.default.setAttributes([.modificationDate: seen.taken!], ofItemAtPath: copy.path)
+        check(!copier.has(seen), "a reduced copy passes for the photo")
+        try Data(photo).write(to: copy)
+        check(!copier.has(seen), "another photo with the same name passes for it")
+        try Data(photo).write(to: dir.appendingPathComponent("2026-12-20/DSCF0001 (2).JPG"))
+        try FileManager.default.setAttributes([.modificationDate: seen.taken!], ofItemAtPath: dir.appendingPathComponent("2026-12-20/DSCF0001 (2).JPG").path)
+        check(copier.has(seen), "it does not find its second copy")
+        // and back to browsing: the switches go off again
+        let film = try look.info(3)
+        _ = try look.glance(40)
+        let last = Dictionary(mini.orders.filter { $0.code == 0x1016 }.map { ($0.parameters[0], Wire.u16($0.value, 0)) }) { $1 }
+        check(last[0xD226] == 0 && last[0xD227] == 0, "after copying, browsing goes on slowly: \(last)")
+        // another file has been looked at since: the camera has to be told again which one is wanted, or it says nothing
+        _ = try copier.copy(film, from: look)
+        check(files(dir)["2026-12-21/DSCF0003.MOV"] == Data(card[3]!.data), "a copy after looking at another file: \(files(dir).keys)")
     } catch { check(false, "miniatures: \(error)") }
     look.close()
+    usleep(20_000)
+    check(mini.violations.isEmpty && mini.politeEnds == 1, "browsing and copying: \(mini.violations), \(mini.politeEnds)")
     mini.shutDown()
     // small copies are told apart
     var b = B(); b.alwaysReduced = small

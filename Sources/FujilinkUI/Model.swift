@@ -7,12 +7,11 @@ import FujilinkKit
 public final class LinkModel: ObservableObject {
     public enum Phase: Equatable { case idle, opening(CameraSession.Step), ready, copying, closing }
     public struct Row: Identifiable, Equatable {
-        public let item: Item
+        public let id: UInt32
+        /// Nil until the camera has told of it; without its length until it is copied.
+        public var item: Item?
         public var thumbnail: NSImage?
-        /// The camera has no miniature of it, or it has been asked for.
-        var asked = false
-        public var already: Bool
-        public var id: UInt32 { item.handle }
+        public var already = false
     }
 
     /// Says so in the window: what is seen is not the person's camera.
@@ -20,7 +19,6 @@ public final class LinkModel: ObservableObject {
     @Published public private(set) var phase = Phase.idle
     @Published public private(set) var camera = ""
     @Published public private(set) var rows: [Row] = []
-    @Published public private(set) var total = 0
     @Published public var selection: Set<UInt32> = []
     /// What went wrong, or what came of the last copy.
     @Published public private(set) var problem: String?
@@ -41,9 +39,11 @@ public final class LinkModel: ObservableObject {
     private var session: CameraSession?
     private let queue = DispatchQueue(label: "Fujilink.camera", qos: .userInitiated)
     private var filler: Task<Void, Never>?
-    private var pending: ArraySlice<UInt32> = []
-    /// What is on the screen without its miniature: it goes first.
-    private var visible: [UInt32] = []
+    /// The place of each file in `rows`, and the first one that may be still to be asked for.
+    private var places: [UInt32: Int] = [:]
+    private var firstToAsk = 0
+    /// What is on the screen goes first.
+    private var onScreen: Set<UInt32> = []
 
     public init() {
         folder = Self.kept() ?? URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink")
@@ -68,7 +68,9 @@ public final class LinkModel: ObservableObject {
 
     public var busy: Bool { ![.idle, .ready].contains(phase) }
     /// All of the card is in the list.
-    public var listed: Bool { rows.count == total }
+    public var listed: Bool { told == rows.count }
+    /// How many files the camera has told of.
+    public var told: Int { rows.reduce(0) { $0 + ($1.item == nil ? 0 : 1) } }
     public var newOnes: [UInt32] { rows.filter { !$0.already }.map(\.id) }
 
     public func lookAtNetwork() { let m = Network.mayBeOnCamera; if m != mayBeOnCamera { mayBeOnCamera = m } }
@@ -82,7 +84,8 @@ public final class LinkModel: ObservableObject {
 
     public func connect() async {
         guard phase == .idle else { return }
-        (problem, result, rows, selection, total, copying) = (nil, [], [], [], 0, (0, 0, "", 0))
+        (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
+        (places, firstToAsk, onScreen) = ([:], 0, [])
         let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
         (self.log, session, phase) = (log, s, .opening(.connecting))
         do {
@@ -90,29 +93,27 @@ public final class LinkModel: ObservableObject {
                 try s.open { step in DispatchQueue.main.async { if case .opening = self.phase { self.phase = .opening(step) } } }
                 return (s.cameraName, s.handles)
             }
-            (camera, total, pending, visible, phase) = (name, handles.count, handles[...], [], .ready)
+            (camera, rows, phase) = (name, handles.map { Row(id: $0) }, .ready)
+            number()
             filler = Task { await fill(s) }
         } catch { await end(error) }
     }
 
-    /// While nothing else is asked of the camera: the miniatures on the screen, then the rest of the list, newest first, then
-    /// the other miniatures. With nothing left, a word now and then: the camera hangs up on whoever says nothing.
+    private func number() { places = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1.id, $0) }) }
+
+    /// While nothing else is asked of the camera: what is on the screen, then the rest, newest first. With nothing left, a word
+    /// now and then: the camera hangs up on whoever says nothing.
     private func fill(_ s: CameraSession) async {
-        var quiet = Date()
+        var quiet = Date(), summed = false
         while !Task.isCancelled, session === s {
             guard phase == .ready else { try? await Task.sleep(for: .milliseconds(50)); continue }
             do {
-                if let h = nextOnScreen() {
-                    try await miniature(h, s)
-                } else if let h = pending.first {
-                    pending.removeFirst()
-                    guard let item = try await ask(s, { s in
-                        // a file the camera cannot describe is left out; the others go on
-                        do { return try s.info(h) } catch let e as LinkError where !e.endsTheConnection { return nil }
-                    }) else { total -= 1; continue }
-                    rows.append(Row(item: item, already: Copier(folder: folder).place(item).exists))
-                } else if let r = rows.first(where: { !$0.asked }) {
-                    try await miniature(r.id, s)
+                if let h = next() {
+                    try await glance(h, s)
+                } else if !summed {
+                    summed = true
+                    let kinds = Dictionary(grouping: rows.compactMap(\.item)) { ($0.name as NSString).pathExtension.uppercased() }
+                    s.log.write("on the card: " + kinds.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", "))
                 } else if quiet.timeIntervalSinceNow < -3 {
                     try await ask(s) { try $0.stillHere() }
                 } else {
@@ -127,22 +128,35 @@ public final class LinkModel: ObservableObject {
         }
     }
 
-    private func nextOnScreen() -> UInt32? {
-        while let h = visible.popLast() { if rows.contains(where: { $0.id == h && !$0.asked }) { return h } }
-        return nil
+    private func next() -> UInt32? {
+        // from the top of the screen down
+        if let i = onScreen.compactMap({ places[$0] }).filter({ rows[$0].item == nil }).min() { return rows[i].id }
+        while firstToAsk < rows.count, rows[firstToAsk].item != nil { firstToAsk += 1 }
+        return firstToAsk < rows.count ? rows[firstToAsk].id : nil
     }
 
-    private func miniature(_ h: UInt32, _ s: CameraSession) async throws {
-        let d = try await ask(s) { try $0.thumbnail(h) }
-        guard let i = rows.firstIndex(where: { $0.id == h }) else { return }
-        rows[i].asked = true
-        rows[i].thumbnail = d.flatMap { NSImage(data: $0) }
+    private func glance(_ h: UInt32, _ s: CameraSession) async throws {
+        let g = try await ask(s) { s -> (item: Item, thumbnail: Data?)? in
+            // a file the camera cannot describe is left out; the others go on
+            do { return try s.glance(h) } catch let e as LinkError where !e.endsTheConnection { return nil }
+        }
+        guard let i = places[h] else { return }
+        guard let g else {
+            rows.remove(at: i)
+            selection.remove(h)
+            firstToAsk = min(firstToAsk, i)
+            return number()
+        }
+        var r = rows[i]
+        (r.item, r.thumbnail, r.already) = (g.item, g.thumbnail.flatMap { NSImage(data: $0) }, r.already || Copier(folder: folder).has(g.item))
+        rows[i] = r
     }
 
-    /// A cell has come onto the screen.
-    public func seen(_ h: UInt32) { if visible.count > 300 { visible.removeFirst(150) }; visible.append(h) }
+    /// A cell has come onto the screen, or has left it.
+    public func seen(_ h: UInt32) { onScreen.insert(h) }
+    public func gone(_ h: UInt32) { onScreen.remove(h) }
 
-    private func markAlready() { for i in rows.indices { rows[i].already = Copier(folder: folder).place(rows[i].item).exists } }
+    private func markAlready() { for i in rows.indices { rows[i].already = rows[i].item.map(Copier(folder: folder).has) ?? false } }
 
     // MARK: Copying
 
@@ -152,11 +166,13 @@ public final class LinkModel: ObservableObject {
         let copier = Copier(folder: folder)
         var copied: [URL] = [], there = 0, reduced = 0, failed: [String] = []
         for (k, h) in handles.enumerated() {
-            guard let i = rows.firstIndex(where: { $0.id == h }) else { continue }
-            copying = (k + 1, handles.count, rows[i].item.name, 0)
+            guard let i = places[h] else { continue }
+            copying = (k + 1, handles.count, rows[i].item?.name ?? "", 0)
             do {
-                let o = try await ask(s) { s in
-                    try copier.copy(h, from: s) { done, size in
+                let o = try await ask(s) { s -> Copier.Outcome in
+                    let item = try s.info(h)
+                    DispatchQueue.main.async { if self.copying.index == k + 1 { self.copying.name = item.name } }
+                    return try copier.copy(item, from: s) { done, size in
                         let f = Double(done) / Double(size)
                         DispatchQueue.main.async { if self.copying.index == k + 1 { self.copying.fraction = f } }
                     }

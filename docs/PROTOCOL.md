@@ -38,5 +38,15 @@ and every order the program can build; and one place only in the program writes 
   other things, except the other gallery when the camera's versions leave a doubt.
 - The connection breaks: the piece under way is lost and the copy that was half done is removed from the Mac. The camera goes back
   to waiting.
-- It is not known yet, and the first test will tell: whether the X-T30 II asks for OK, which gallery it opens and whether it gives
-  RAF files over Wi-Fi (on others, the gallery serves JPEGs only).
+
+## What a real camera said
+
+First test, on 23 December 2026: an X-T30 II with 587 files. It connected and showed miniatures; nothing was copied yet.
+
+- It did not ask for OK, and it opened the current gallery (20).
+- Its list begins with the newest day, and the newest files have the lowest numbers. The dates of the two ends of the list decide
+  the order, in case another camera does the opposite.
+- With `D226` = 2 and `D227` = 1, a photo's details (`1008`) take 0.6 s and its miniature (`100A`) 0.02 s. The program asked for
+  the details twice per photo. Now it browses with both switches off and asks once; the length is only asked for when copying.
+- Not known yet: how long the details take with the switches off, and whether it gives RAF files over Wi-Fi (on others, the
+  gallery serves JPEGs only).

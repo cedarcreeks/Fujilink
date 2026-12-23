@@ -55,7 +55,8 @@ public enum SampleCard {
             let noise = { (k: Int) in (0..<k).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ n) } }
             if n % 8 == 3 { (name, data) = (String(format: "DSCF%04d.RAF", 8900 + n), raf(preview: jpeg(300, 200, hue: hue), sensor: noise(6_000_000))) }
             if n == 6 { (name, data) = (String(format: "DSCF%04d.MOV", 8900 + n), film(noise(9_000_000))) }
-            out[UInt32(n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800)
+            // the newest is number 1, as on an X-T30 II
+            out[UInt32(count + 1 - n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800)
         }
         return out
     }

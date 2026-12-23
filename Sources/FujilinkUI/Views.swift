@@ -84,7 +84,7 @@ struct Gallery: View {
         VStack(spacing: 0) {
             HStack {
                 Text(model.camera).font(.headline)
-                Text(String(format: Tx.t("photos"), model.total)).foregroundStyle(.secondary)
+                Text(String(format: Tx.t("photos"), model.rows.count)).foregroundStyle(.secondary)
                 Spacer()
                 Button(Tx.t(model.selection.isEmpty ? "selectAll" : "selectNone")) {
                     model.selection = model.selection.isEmpty ? Set(model.rows.map(\.id)) : []
@@ -97,13 +97,14 @@ struct Gallery: View {
                 }
             }
             .padding(12)
-            if model.total == 0 && model.phase == .ready {
+            if model.rows.isEmpty && model.phase == .ready {
                 Text(Tx.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
                     ForEach(model.rows) { r in
-                        Cell(row: r, chosen: model.selection.contains(r.id)).onTapGesture { toggle(r.id) }.onAppear { model.seen(r.id) }
+                        Cell(row: r, chosen: model.selection.contains(r.id)).onTapGesture { toggle(r.id) }
+                            .onAppear { model.seen(r.id) }.onDisappear { model.gone(r.id) }
                     }
                 }
                 .padding(12)
@@ -120,6 +121,7 @@ struct Gallery: View {
 struct Cell: View {
     let row: LinkModel.Row
     let chosen: Bool
+    private var name: String { row.item?.name ?? "…" }
 
     var body: some View {
         VStack(spacing: 5) {
@@ -134,13 +136,13 @@ struct Cell: View {
                     if row.already { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).padding(5) }
                 }
                 .overlay { if chosen { RoundedRectangle(cornerRadius: 4).strokeBorder(.tint, lineWidth: 3) } }
-            Text(row.item.name).font(.caption).lineLimit(1)
+            Text(name).font(.caption).lineLimit(1)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.item.name + (row.already ? ", " + Tx.t("already") : ""))
+        .accessibilityLabel(name + (row.already ? ", " + Tx.t("already") : ""))
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
-        .help(row.already ? Tx.t("already") : row.item.name)
+        .help(row.already ? Tx.t("already") : name)
     }
 }
 
@@ -166,7 +168,7 @@ struct BottomBar: View {
                     Button(Tx.t("stop")) { model.stop() }
                 case .ready:
                     if !model.listed {
-                        Text(String(format: Tx.t("listing"), model.rows.count, model.total)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(String(format: Tx.t("listing"), model.told, model.rows.count)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     Button(Tx.t("copyNew")) { Task { await model.copy(model.newOnes) } }.disabled(!model.listed || model.newOnes.isEmpty)
                     Button(String(format: Tx.t("copy"), model.selection.count)) {

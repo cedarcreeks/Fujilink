@@ -19,6 +19,8 @@ public final class SimulatedCamera: @unchecked Sendable {
         public var remoteVersion: UInt32? = 0x2_000A
         public var galleryVersion: UInt32? = 1
         public var refusesGalleries: Set<UInt16> = []
+        /// The gallery's list begins with the oldest file. An X-T30 II begins with the newest.
+        public var listsOldestFirst = false
         /// «I cannot list the files».
         public var refusesHandles = false
         public var busyGreetings = 0
@@ -45,6 +47,9 @@ public final class SimulatedCamera: @unchecked Sendable {
         /// Sends a small copy whatever it is asked for (the camera's own setting to reduce photos for phones).
         public var alwaysReduced: [UInt8]?
         public var pause: TimeInterval = 0
+        /// How long it thinks before a file's details: with either switch on, and with both off. A real X-T30 II takes 0.6 s
+        /// with them on (first test, 23-12-2026).
+        public var detailsWhole: TimeInterval = 0, detailsQuick: TimeInterval = 0
         public init() {}
     }
 
@@ -182,8 +187,8 @@ public final class SimulatedCamera: @unchecked Sendable {
                     say(0x2001, Wire.join(Wire.bytes(UInt16(e.count)), e.flatMap { Wire.join(Wire.bytes($0.0), Wire.bytes($0.1)) }))
                 case 0xD222, 0xD620: say(0x2001, Wire.bytes(UInt32(files.count)))
                 case 0xD621:
-                    // newest first is not promised
-                    say(0x2001, Wire.bytes(UInt32(files.count)) + files.keys.sorted { $0 % 7 < $1 % 7 || ($0 % 7 == $1 % 7 && $0 < $1) }.flatMap { Wire.bytes($0) })
+                    let newest = files.keys.sorted { (files[$0]!.date, $0) > (files[$1]!.date, $1) }
+                    say(0x2001, Wire.bytes(UInt32(files.count)) + (how.listsOldestFirst ? newest.reversed() : newest).flatMap { Wire.bytes($0) })
                 case 0xD22B: say(0x2001, Wire.bytes(UInt32(0)))
                 case 0xDF21, 0xDF22, 0xDF25: say(0x2001, Wire.bytes(UInt32(4)))
                 case 0xDF24: if let v = how.remoteVersion { say(0x2001, Wire.bytes(v)) } else { say(0x200A) }
@@ -212,6 +217,8 @@ public final class SimulatedCamera: @unchecked Sendable {
             case 0x1008:
                 guard gallery != 0, let f = files[p.first ?? 0] else { say(0x2009); continue }
                 primed = p[0]
+                let thinks = real == 1 || whole == 2 ? how.detailsWhole : how.detailsQuick
+                if thinks > 0 { usleep(UInt32(thinks * 1_000_000)) }
                 let size = real == 1 ? UInt32(served(f, gallery: gallery, whole: whole).count) : 0x19000
                 var b = Wire.join(Wire.bytes(UInt32(0x10001)), Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt16(0)), Wire.bytes(size))
                 b += Wire.join(Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt32(f.thumbnail.count)), Wire.bytes(UInt32(160)), Wire.bytes(UInt32(120)))
@@ -224,6 +231,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                 say(0x2001, f.thumbnail)
             case 0x101B:
                 guard p.count == 3, let f = files[p[0]] else { say(0x2009); continue }
+                if primed != p[0] { continue }  // the same as with the miniature
                 pieces += 1
                 if let n = how.hangsUpAfterPieces, pieces > n { return }
                 var d = served(f, gallery: gallery, whole: whole)

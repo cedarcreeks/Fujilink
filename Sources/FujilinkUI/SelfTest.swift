@@ -80,9 +80,11 @@ public enum SelfTest {
         await picture("3_press_ok")
         await opening.value
         step("asks for OK and connects", asked && m.phase == .ready && m.camera == "X-T30 II", ["phase": "\(m.phase)", "camera": m.camera])
+        step("the whole card has its place at once", m.rows.count == 24 && m.told < 24, ["rows": m.rows.count, "told": m.told])
         let listed = await until(10) { m.listed && m.rows.allSatisfy { $0.thumbnail != nil } }
         step("lists the card with its miniatures", listed && m.rows.count == 24, ["rows": m.rows.count, "miniatures": m.rows.filter { $0.thumbnail != nil }.count])
-        step("newest first", m.rows.map(\.id) == m.rows.map(\.id).sorted(by: >))
+        let dates = m.rows.compactMap { $0.item?.taken }
+        step("newest first", dates.count == 24 && dates == dates.sorted(by: >) && m.rows.first?.id == 1)
 
         // some, chosen by hand
         m.selection = Set(m.rows.prefix(5).map(\.id))
@@ -108,6 +110,44 @@ public enum SelfTest {
         try? await Task.sleep(for: .milliseconds(100))
         step("says goodbye", cam.politeEnds == 1 && m.phase == .idle, ["goodbyes": cam.politeEnds])
         step("nothing said that is not on the list", cam.violations.isEmpty, ["violations": cam.violations])
+        cam.shutDown()
+
+        // a camera as slow as a real one (X-T30 II, first test: 0.6 s for a photo's details with its length), with 300 photos:
+        // what is on the screen arrives first, also after jumping to the end
+        func scroller(_ v: NSView?) -> NSScrollView? {
+            guard let v else { return nil }
+            if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > s.frame.height { return s }
+            return v.subviews.lazy.compactMap(scroller).first
+        }
+        let few = SampleCard.files(8)
+        let many = Dictionary(uniqueKeysWithValues: (1...300).map { n -> (UInt32, SimulatedCamera.File) in
+            var f = few[UInt32(n % 2 + 1)]!
+            f.name = String(format: "DSCF%04d.JPG", 301 - n)
+            f.date = String(format: "202612%02dT%02d0000", 1 + (300 - n) / 24, (300 - n) % 24)
+            return (UInt32(n), f)
+        })
+        how = .init(); (how.detailsWhole, how.detailsQuick, how.pause) = (0.6, 0.15, 0.01)
+        cam = SimulatedCamera(files: many, behaviour: how)!
+        m.settings.port = cam.port
+        await m.connect()
+        var from = Date()
+        let top = m.rows.prefix(12).map(\.id), end = m.rows.suffix(12).map(\.id)
+        func here(_ ids: [UInt32]) -> Bool { m.rows.allSatisfy { !ids.contains($0.id) || $0.thumbnail != nil } }
+        let first = await until(12) { here(top) }, firstTook = -from.timeIntervalSinceNow
+        await picture("7_slow_camera")
+        let scroll = NSApp.windows.lazy.compactMap { scroller($0.contentView) }.first
+        if let scroll, let d = scroll.documentView {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? d.frame.height - scroll.contentView.bounds.height : 0))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        from = Date()
+        let last = await until(12) { here(end) }, lastTook = -from.timeIntervalSinceNow, told = m.told
+        await picture("8_the_end_of_the_list")
+        step("a slow camera: the screen comes first", first && last && firstTook < 6 && lastTook < 8 && told < 150,
+             ["top": firstTook, "end": lastTook, "told": told, "of": m.rows.count, "scrolled": scroll != nil])
+        await m.disconnect()
+        try? await Task.sleep(for: .milliseconds(100))
+        step("and nothing odd was said to it", cam.politeEnds == 1 && cam.violations.isEmpty, ["violations": cam.violations])
         cam.shutDown()
 
         // stopping in the middle, and the camera hanging up

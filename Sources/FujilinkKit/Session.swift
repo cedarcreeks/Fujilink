@@ -86,6 +86,19 @@ public final class CameraSession: @unchecked Sendable {
         link = Link(log: log, stop: stop)
     }
 
+    /// The file whose details were the last thing asked for: only then does the camera answer about its contents.
+    private var described: UInt32?
+
+    @discardableResult private func send(_ o: Order, timeout: TimeInterval) throws -> [UInt8] {
+        let b = try link.send(o, timeout: timeout)
+        switch o {
+        case let .info(h): described = h
+        case .part: break
+        default: described = nil
+        }
+        return b
+    }
+
     // MARK: Opening
 
     /// The first contact with a camera model nobody has tried: introduces itself, reads what the camera says of itself and
@@ -120,7 +133,7 @@ public final class CameraSession: @unchecked Sendable {
         log.write("camera: \(SessionLog.withoutSerial(cameraName))")
         // an order right after the greeting gets no answer
         try link.pause(settings.settle)
-        do { try link.send(.openSession, timeout: settings.answerTimeout) } catch LinkError.answered(0x201E, _) {}
+        do { try send(.openSession, timeout: settings.answerTimeout) } catch LinkError.answered(0x201E, _) {}
         return try waitForAccess(progress)
     }
 
@@ -147,7 +160,7 @@ public final class CameraSession: @unchecked Sendable {
 
     private var known: [UInt16: UInt32] = [:]
     @discardableResult private func news() throws -> [UInt16: UInt32] {
-        let e = Self.events(try link.send(.read(.events), timeout: settings.answerTimeout))
+        let e = Self.events(try send(.read(.events), timeout: settings.answerTimeout))
         known.merge(e) { $1 }
         return e
     }
@@ -167,7 +180,7 @@ public final class CameraSession: @unchecked Sendable {
     /// The value of a property, or nil if this camera does not have it.
     private func value(_ p: Order.Property) throws -> [UInt8]? {
         do {
-            let v = try link.send(.read(p), timeout: settings.answerTimeout)
+            let v = try send(.read(p), timeout: settings.answerTimeout)
             return v.isEmpty ? nil : v
         } catch LinkError.answered { return nil }
     }
@@ -195,6 +208,7 @@ public final class CameraSession: @unchecked Sendable {
                 }
                 gallery = g
                 log.write("gallery \(g.rawValue): \(handles.count) files")
+                try putNewestFirst()
                 return
             } catch let e as LinkError where !e.endsTheConnection {
                 log.write("gallery \(g.rawValue) no: \(e)")
@@ -204,40 +218,50 @@ public final class CameraSession: @unchecked Sendable {
         throw refusal
     }
 
+    /// Which end of the list is the newest depends on the camera (an X-T30 II gives the lowest numbers to the newest photos,
+    /// though one would expect the opposite): the dates of its two ends say it.
+    private func putNewestFirst() throws {
+        func taken(_ h: UInt32) throws -> Date? {
+            do { return try info(h, realSize: false).taken } catch let e as LinkError where !e.endsTheConnection { return nil }
+        }
+        guard handles.count > 1, let first = try taken(handles[0]), let last = try taken(handles[handles.count - 1]) else { return }
+        if first < last { handles.reverse() }
+        log.write("from \(Copier.day(max(first, last))) to \(Copier.day(min(first, last)))\(first < last ? ", the other way round" : "")")
+    }
+
     /// What Fujifilm's current phone app opens.
     private func openCurrentGallery(version: [UInt8]?) throws {
         // the camera may ask its owner before answering this one
-        try link.send(.set(.gallery(.current)), timeout: settings.acceptTimeout)
-        if let version { try link.send(.set(.agree(.gallery, version)), timeout: settings.answerTimeout) }
-        try link.send(.set(.wholePhotos(false)), timeout: settings.answerTimeout)
-        try link.send(.set(.realSizes(false)), timeout: settings.answerTimeout)
+        try send(.set(.gallery(.current)), timeout: settings.acceptTimeout)
+        if let version { try send(.set(.agree(.gallery, version)), timeout: settings.answerTimeout) }
+        try send(.set(.wholePhotos(false)), timeout: settings.answerTimeout)
+        try send(.set(.realSizes(false)), timeout: settings.answerTimeout)
         do {
-            try link.send(.galleryFirstInfo, timeout: settings.pieceTimeout)
-            try link.send(.galleryFirstThumbnail, timeout: settings.pieceTimeout)
+            try send(.galleryFirstInfo, timeout: settings.pieceTimeout)
+            try send(.galleryFirstThumbnail, timeout: settings.pieceTimeout)
         } catch LinkError.answered { log.write("the gallery has no first photo") }
-        try link.send(.galleryFilters, timeout: settings.pieceTimeout)
+        try send(.galleryFilters, timeout: settings.pieceTimeout)
         _ = try value(.galleryState)
-        try link.send(.galleryDates, timeout: settings.pieceTimeout)
+        try send(.galleryDates, timeout: settings.pieceTimeout)
         _ = try value(.filteredCount)
         if let b = try value(.filteredHandles), let list = Self.list(b) { handles = list } else { handles = try allHandles() }
-        handles.sort(by: >)
     }
 
     private func openRemoteGallery() throws {
-        try link.send(.set(.remoteAccess), timeout: settings.answerTimeout)
+        try send(.set(.remoteAccess), timeout: settings.answerTimeout)
         try news()
-        try link.send(.set(.gallery(.remote)), timeout: settings.acceptTimeout)
+        try send(.set(.gallery(.remote)), timeout: settings.acceptTimeout)
         try news()
-        if let v = try value(.remoteObjectVersion) { try link.send(.set(.agree(.remoteObject, v)), timeout: settings.answerTimeout) }
+        if let v = try value(.remoteObjectVersion) { try send(.set(.agree(.remoteObject, v)), timeout: settings.answerTimeout) }
         try news()
-        handles = try allHandles().sorted(by: >)
+        handles = try allHandles()
     }
 
     private func openWholeGallery(version: [UInt8]?) throws {
-        try link.send(.set(.gallery(.all)), timeout: settings.acceptTimeout)
+        try send(.set(.gallery(.all)), timeout: settings.acceptTimeout)
         try news()
-        if let version { try link.send(.set(.agree(.object, version)), timeout: settings.answerTimeout) }
-        handles = try allHandles().sorted(by: >)
+        if let version { try send(.set(.agree(.object, version)), timeout: settings.answerTimeout) }
+        handles = try allHandles()
     }
 
     /// A PTP list: how many, then each one. Nil if it does not add up.
@@ -250,7 +274,7 @@ public final class CameraSession: @unchecked Sendable {
 
     private func allHandles() throws -> [UInt32] {
         do {
-            if let list = Self.list(try link.send(.handles, timeout: settings.pieceTimeout)) { return list }
+            if let list = Self.list(try send(.handles, timeout: settings.pieceTimeout)) { return list }
         } catch let LinkError.answered(code, _) { log.write(String(format: "no list of files: %04X", code)) }
         // Earlier cameras number the files of the card from 1 and only say how many there are.
         guard let n = known[0xD222], n > 0, n < 100_000 else { return [] }
@@ -262,38 +286,41 @@ public final class CameraSession: @unchecked Sendable {
 
     private func setRealSizes(_ on: Bool) throws {
         if realSizes == on { return }
-        try link.send(.set(.realSizes(on)), timeout: settings.answerTimeout)
+        try send(.set(.realSizes(on)), timeout: settings.answerTimeout)
         realSizes = on
     }
 
     /// Only the current gallery has this switch; without it, it gives small copies and their lengths.
     private func setWholePhotos(_ on: Bool) throws {
         if wholePhotos == on || gallery != .current { return }
-        try link.send(.set(.wholePhotos(on)), timeout: settings.answerTimeout)
+        try send(.set(.wholePhotos(on)), timeout: settings.answerTimeout)
         wholePhotos = on
     }
 
-    public func info(_ handle: UInt32) throws -> Item {
-        try setWholePhotos(true)
-        try setRealSizes(true)
-        let b = try link.send(.info(handle), timeout: settings.answerTimeout)
-        guard let item = Item(handle: handle, info: b, realSize: true) else { throw LinkError.garbled("details of \(handle): \(b.count) bytes") }
+    /// The details of a file. With its real length they take the camera long (0.6 s a photo on an X-T30 II), so that is for
+    /// copying; to look at the card, without it.
+    public func info(_ handle: UInt32, realSize: Bool = true) throws -> Item {
+        try setWholePhotos(realSize)
+        try setRealSizes(realSize)
+        let b = try send(.info(handle), timeout: settings.answerTimeout)
+        guard let item = Item(handle: handle, info: b, realSize: realSize) else { throw LinkError.garbled("details of \(handle): \(b.count) bytes") }
         return item
     }
 
-    /// The camera's miniature (a small JPEG), or nil if it has none or it is not a small photo.
-    public func thumbnail(_ handle: UInt32) throws -> Data? {
+    /// What there is to see of a file: its details without the length, and the camera's miniature (a small JPEG), or nil if it
+    /// has none or it is not a small photo. Together, because on current cameras asking for the miniature without the details
+    /// just before never gets an answer.
+    public func glance(_ handle: UInt32) throws -> (item: Item, thumbnail: Data?) {
+        let item = try info(handle, realSize: false)
         do {
-            // on current cameras, asking for the miniature without its details just before never gets an answer
-            try link.send(.info(handle), timeout: settings.answerTimeout)
-            let b = try link.send(.thumbnail(handle), timeout: settings.pieceTimeout)
-            return FileCheck.isSmall(Data(b)) ? Data(b) : nil
-        } catch LinkError.answered { return nil }
+            let b = try send(.thumbnail(handle), timeout: settings.pieceTimeout)
+            return (item, FileCheck.isSmall(Data(b)) ? Data(b) : nil)
+        } catch LinkError.answered { return (item, nil) }
     }
 
     /// Reads a file whole and gives it in order, piece by piece, to `write`. It must end up as long as the camera says.
-    public func read(_ handle: UInt32, progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws -> Item {
-        let item = try info(handle)
+    public func read(_ wanted: Item, progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws {
+        let handle = wanted.handle, item = described == handle && wanted.size != nil ? wanted : try info(handle)
         guard let size = item.size.map(Int.init), size > 0 else { throw LinkError.garbled("\(item.name) has no length") }
         var done = 0
         /// The last bytes received, to check the overlap when the camera cuts a piece short.
@@ -305,7 +332,7 @@ public final class CameraSession: @unchecked Sendable {
             // that it adds nothing, the next is asked for from the exact byte.
             let from = short == 0 ? done / 512 * 512 : done, back = done - from
             let want = min(Int(Order.window), size - from)
-            let b = try link.send(.part(handle, offset: UInt32(from), length: UInt32(want)), timeout: settings.pieceTimeout)
+            let b = try send(.part(handle, offset: UInt32(from), length: UInt32(want)), timeout: settings.pieceTimeout)
             guard b.count <= want else { throw LinkError.garbled("\(item.name): more bytes than asked for") }
             guard b.count > back else {
                 short += 1
@@ -321,7 +348,6 @@ public final class CameraSession: @unchecked Sendable {
             tail = Array((tail + b[back...]).suffix(511))
             progress(done, size)
         }
-        return item
     }
 
     /// Reads the camera's news, so that it does not take us for gone.
@@ -335,7 +361,7 @@ public final class CameraSession: @unchecked Sendable {
         if link.usable {
             try? setWholePhotos(false)
             try? setRealSizes(false)
-            _ = try? link.send(.closeSession, timeout: 3)
+            _ = try? send(.closeSession, timeout: 3)
         }
         link.close()
     }

@@ -116,17 +116,42 @@ public struct Copier {
     /// Where the file goes: its copy if it is already there (same day, name and length), or the first free name.
     public func place(_ item: Item) -> (url: URL, exists: Bool) {
         let dir = folder.appendingPathComponent(Self.day(item.taken))
-        let (stem, ext) = ((item.name as NSString).deletingPathExtension, (item.name as NSString).pathExtension)
         for n in 1... {
-            let u = dir.appendingPathComponent(n == 1 ? item.name : "\(stem) (\(n))" + (ext.isEmpty ? "" : ".\(ext)"))
+            let u = dir.appendingPathComponent(Self.name(item.name, n))
             guard let a = try? FileManager.default.attributesOfItem(atPath: u.path) else { return (u, false) }
             if let size = item.size, (a[.size] as? NSNumber)?.uint64Value == UInt64(size) { return (u, true) }
         }
         fatalError("unreachable")
     }
 
+    /// Whether a file seen at a glance, without its length, is already there: same day, name and moment, and as many pixels
+    /// (one that the camera reduced is not the photo). When in doubt, no: before copying, `copy` looks at the length.
+    public func has(_ item: Item) -> Bool {
+        if item.size != nil { return place(item).exists }
+        guard let taken = item.taken else { return false }
+        let dir = folder.appendingPathComponent(Self.day(taken))
+        for n in 1... {
+            let u = dir.appendingPathComponent(Self.name(item.name, n))
+            guard let a = try? FileManager.default.attributesOfItem(atPath: u.path) else { return false }
+            guard let when = a[.modificationDate] as? Date, abs(when.timeIntervalSince(taken)) < 1 else { continue }
+            guard ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) else { return true }
+            if let p = FileCheck.pixels(u), max(p.width, p.height) >= Int(max(item.pixels.width, item.pixels.height)) { return true }
+        }
+        fatalError("unreachable")
+    }
+
+    /// The name of the file, or of its n-th namesake.
+    private static func name(_ s: String, _ n: Int) -> String {
+        let (stem, ext) = ((s as NSString).deletingPathExtension, (s as NSString).pathExtension)
+        return n == 1 ? s : "\(stem) (\(n))" + (ext.isEmpty ? "" : ".\(ext)")
+    }
+
     public func copy(_ handle: UInt32, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
-        let item = try session.info(handle)
+        try copy(session.info(handle), from: session, progress: progress)
+    }
+
+    /// `item`, with its real length: what `CameraSession.info` has just said.
+    public func copy(_ item: Item, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
         let (url, exists) = place(item)
         if exists {
             session.log.write("\(item.name): already in the folder")
@@ -143,7 +168,7 @@ public struct Copier {
             throw CopyError.disk(dir.path)
         }
         do {
-            _ = try session.read(handle, progress: progress) { piece in
+            try session.read(item, progress: progress) { piece in
                 do { try f.write(contentsOf: piece) } catch { throw CopyError.disk(error.localizedDescription) }
             }
             do { try f.synchronize(); try f.close() } catch { throw CopyError.disk(error.localizedDescription) }
