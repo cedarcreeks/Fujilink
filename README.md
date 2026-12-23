@@ -3,7 +3,7 @@
 <img src="brand/icon_1024.png" width="120" alt="Fujilink's icon: a fish on a plaque, sending a signal">
 
 [![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
-[![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=555)](https://github.com/cedarcreeks/Fujilink/releases)
+[![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=2f81f7)](https://github.com/cedarcreeks/Fujilink/releases)
 
 Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi. What XApp does on a phone.
 
@@ -12,8 +12,8 @@ it has no way of saying it. The orders it knows are a closed list of twelve, and
 separate list checks it again ([what it says to the camera](docs/PROTOCOL.md)). On the Mac it runs in macOS's sandbox, has no
 account and never goes to the internet ([security](SECURITY.md)).
 
-> **0.1, not yet tried with a real camera**, only with a simulated one. There is no download until it has been: for now, it is
-> built from here.
+> **0.1, just tried with its first real camera**, an X-T30 II: it connects, shows the card and copies a photo whole. There is no
+> download yet: for now, it is built from here.
 
 <img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
 
@@ -24,7 +24,12 @@ account and never goes to the internet ([security](SECURITY.md)).
 3. In Fujilink: **Connect**, and OK on the camera if it asks.
 
 Choose photos and press **Copy**, or press **Copy new** for everything that is not on the Mac yet. They go to
-`Pictures/Fujilink`, in a folder per day. A photo is checked before it gets its name, and nothing on the Mac is ever replaced.
+`Pictures/Fujilink`, all together and with the camera's names. A photo is checked before it gets its name, and nothing on the
+Mac is ever replaced.
+
+The camera's numbers go back to 0001 after 9999. When a different photo has a name that is already taken, its date is added:
+`DSCF0001_2026-12-22.JPG`. To know which photos it already has, Fujilink does not trust the name: it notes on each copy (in an
+attribute of the file, not in the photo) what the camera said of it.
 
 - While the Mac is on the camera's network it has no internet.
 - For full-size photos, **RESIZE IMAGE FOR SMARTPHONE** must be off on the camera. Fujilink warns when a photo arrives smaller.
@@ -38,7 +43,7 @@ give its password to the phone: not yet.
 
 | camera | JPEG | RAF | film |
 |---|---|---|---|
-| none so far | | | |
+| X-T30 II | yes, whole | not known yet | not tried yet |
 
 If you try yours, [say how it went](https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml). Do not
 count on RAF files: other projects have found that these cameras give only JPEGs over Wi-Fi, and RAFs by cable. If yours gives

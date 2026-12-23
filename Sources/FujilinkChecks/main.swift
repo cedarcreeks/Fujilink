@@ -217,7 +217,7 @@ func whole(_ r: Result, _ what: String, gallery: Order.Gallery) {
     check(r.error == nil, "\(what): \(r.error.map { "\($0)" } ?? "")\n\(r.session.log.lines.suffix(6).joined(separator: "\n"))")
     check(r.session.gallery == gallery && r.session.handles == [40, 3, 2, 1], "\(what): gallery \(String(describing: r.session.gallery)), files \(r.session.handles)")
     let got = files(r.folder)
-    check(Set(got.keys) == ["2026-12-20/DSCF0001.JPG", "2026-12-20/DSCF0002.RAF", "2026-12-21/DSCF0003.MOV", "2026-12-22/DSCF0004.JPG"], "\(what): \(got.keys.sorted())")
+    check(Set(got.keys) == ["DSCF0001.JPG", "DSCF0002.RAF", "DSCF0003.MOV", "DSCF0004.JPG"], "\(what): \(got.keys.sorted())")
     for f in card.values { check(got.contains { $0.key.hasSuffix(f.name) && $0.value == Data(f.data) }, "\(what): \(f.name) is not identical") }
     check(r.camera.violations.isEmpty, "\(what): \(r.camera.violations)")
     check(r.camera.politeEnds == 1, "\(what): \(r.camera.politeEnds) polite goodbyes")
@@ -229,7 +229,7 @@ do {
     check(r.session.cameraName == "X-T30 II", "the camera is called \(r.session.cameraName)")
     check(r.steps == [.connecting, .greeting, .openingGallery, .ready], "steps: \(r.steps)")
     check(r.outcomes.values.allSatisfy { if case .copied(_, reduced: false) = $0 { return true } else { return false } }, "outcomes: \(r.outcomes)")
-    let when = try? FileManager.default.attributesOfItem(atPath: r.folder.appendingPathComponent("2026-12-22/DSCF0004.JPG").path)[.modificationDate] as? Date
+    let when = try? FileManager.default.attributesOfItem(atPath: r.folder.appendingPathComponent("DSCF0004.JPG").path)[.modificationDate] as? Date
     check(when == Item.date("20261222T235959"), "the copy keeps its date: \(String(describing: when))")
     // a second visit copies nothing again, and what is there is not touched
     let again = visit(folder: r.folder)
@@ -240,7 +240,65 @@ do {
     other[1]!.data = jpeg(900, 600, 77)
     let third = visit(card: other, which: [1], folder: r.folder)
     let now = files(r.folder)
-    check(third.error == nil && now["2026-12-20/DSCF0001.JPG"] == Data(photo) && now["2026-12-20/DSCF0001 (2).JPG"] == Data(other[1]!.data), "same name: \(now.keys.sorted())")
+    check(third.error == nil && now["DSCF0001.JPG"] == Data(photo) && now["DSCF0001_2026-12-20.JPG"] == Data(other[1]!.data), "same name: \(now.keys.sorted())")
+}
+do {
+    // After 9999 the camera starts again at 0001: another photo with a taken name gets its date, also when it is as long
+    let later = SimulatedCamera.File(name: "DSCF0002.RAF", date: "20281103T120000", data: raf(small, rng.bytes(2_300_001)), thumbnail: miniature, width: 900, height: 600)
+    check(later.data.count == card[2]!.data.count, "the check needs two of the same length")
+    let first = visit(which: [2]), second = visit(card: [2: later], folder: first.folder)
+    let both = ["DSCF0002.RAF": Data(card[2]!.data), "DSCF0002_2028-11-03.RAF": Data(later.data)]
+    check(second.error == nil && files(first.folder) == both, "ten thousand photos later: \(files(first.folder).keys.sorted()) \(String(describing: second.error))")
+    // each is found under its own name, also when the other has gone
+    try? FileManager.default.removeItem(at: first.folder.appendingPathComponent("DSCF0002.RAF"))
+    let third = visit(card: [2: later], folder: first.folder)
+    check(files(first.folder).keys.sorted() == ["DSCF0002_2028-11-03.RAF"], "a photo with its date is copied again: \(files(first.folder).keys.sorted()) \(third.outcomes)")
+    // whatever names, days and lengths repeat, every photo ends up in the folder once, and nothing is copied twice
+    for round in 0..<12 {
+        var many: [UInt32: SimulatedCamera.File] = [:]
+        for h in UInt32(1)...30 {
+            let name = "DSCF000\(rng.next() % 3).\(["RAF", "JPG"][Int(rng.next() % 2)])", date = String(format: "202%d1220T1%d1%d12", Int(rng.next() % 3) + 6, Int(rng.next() % 3), Int(rng.next() % 3))
+            let data = name.hasSuffix("JPG") ? jpeg(60, 40, UInt64(h)) : raf(small, rng.bytes(500 + Int(rng.next() % 2)))
+            many[h] = .init(name: name, date: date, data: data, width: 60, height: 40)
+        }
+        // two at the same second and with the same name and length cannot be told apart, nor can a camera take them
+        var seen: Set<String> = []
+        many = many.filter { seen.insert("\($0.value.name) \($0.value.date) \($0.value.data.count)").inserted }
+        let a = visit(card: many), there = files(a.folder), b = visit(card: many, folder: a.folder)
+        check(a.error == nil && b.error == nil && there.count == many.count && Set(there.values) == Set(many.values.map { Data($0.data) }),
+              "round \(round): \(many.count) photos, \(there.count) in the folder \(String(describing: a.error))")
+        check(files(a.folder) == there && b.outcomes.values.allSatisfy { if case .alreadyThere = $0 { return true } else { return false } }, "round \(round): copied twice")
+    }
+    // The camera says the time without its zone, in UTC, and the photo says it with it: the file gets the photo's
+    let utc = ISO8601DateFormatter().date(from: "2026-12-22T14:14:29Z")!
+    func shot(_ at: String) -> SimulatedCamera.File {
+        .init(name: "DSCF8911.JPG", date: "20261222T141429", data: SampleCard.jpeg(300, 200, hue: 0.3, taken: (at, "+02:00")), thumbnail: miniature, width: 300, height: 200)
+    }
+    let real = visit(card: [2: shot("2026:12:22 16:14:29")]), u = real.folder.appendingPathComponent("DSCF8911.JPG")
+    func date(_ u: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date }
+    check(date(u) == utc, "the date of the file: \(String(describing: date(u)))")
+    // it is known by what it says inside, even if its file is given another date; another photo with that name is not it
+    let cam = SimulatedCamera(files: [2: shot("2026:12:22 16:14:29")])!
+    var cs = CameraSession.Settings()
+    (cs.host, cs.port, cs.settle, cs.answerTimeout, cs.pieceTimeout) = ("127.0.0.1", cam.port, 0, 0.4, 0.4)
+    let s = CameraSession(settings: cs, log: SessionLog(folder: nil))
+    do {
+        try s.open()
+        let item = try s.glance(2).item, copier = Copier(folder: real.folder)
+        check(item.taken == utc, "the camera's time: \(String(describing: item.taken))")
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path)
+        check(copier.has(item), "with another date in its file, it is not known")
+        // the same photo and another, copied there by other means: what they say inside decides
+        for (at, isIt) in [("2026:12:22 16:14:29", true), ("2026:12:22 16:19:29", false)] {
+            try FileManager.default.removeItem(at: u)
+            try Data(shot(at).data).write(to: u)
+            check(copier.has(item) == isIt, "a photo of \(at) that came by another way")
+        }
+        try FileManager.default.setAttributes([.modificationDate: utc], ofItemAtPath: u.path)
+        check(!copier.has(item), "a photo of five minutes later passes for it")
+    } catch { check(false, "dates: \(error)") }
+    s.close()
+    cam.shutDown()
 }
 do {
     var b = SimulatedCamera.Behaviour()
@@ -315,10 +373,10 @@ do {
     let r = visit(which: [2]) { s, _ in s.stop.raise() }
     check(r.last == .cancelled && files(r.folder).isEmpty && r.camera.politeEnds == 1, "stopped: \(String(describing: r.error)), \(r.camera.politeEnds)")
     // another program puts a file with that name while ours arrives: it stays, and ours goes
-    let dir = tmp.appendingPathComponent(UUID().uuidString), theirs = dir.appendingPathComponent("2026-12-20/DSCF0002.RAF")
+    let dir = tmp.appendingPathComponent(UUID().uuidString), theirs = dir.appendingPathComponent("DSCF0002.RAF")
     let race = visit(which: [2], folder: dir) { _, _ in try? Data([1, 2, 3]).write(to: theirs) }
     if case CopyError.disk? = race.error {} else { check(false, "a name taken meanwhile: \(String(describing: race.error))") }
-    check(files(dir) == ["2026-12-20/DSCF0002.RAF": Data([1, 2, 3])], "a name taken meanwhile: \(files(dir))")
+    check(files(dir) == ["DSCF0002.RAF": Data([1, 2, 3])], "a name taken meanwhile: \(files(dir))")
     // the miniatures, each asked for after its details, and what is not one
     var mixed = card
     mixed[3]!.thumbnail = [UInt8](repeating: 7, count: 500)
@@ -343,17 +401,18 @@ do {
         check(!copier.has(seen), "it says it has what it has not")
         _ = try copier.copy(1, from: look)
         asked = mini.orders[before...].filter { $0.code == 0x1008 }.map { "\($0.parameters[0])" }
-        check(asked == ["1"] && files(dir) == ["2026-12-20/DSCF0001.JPG": Data(photo)], "copying asks for the details of \(asked), copies \(files(dir).keys)")
+        check(asked == ["1"] && files(dir) == ["DSCF0001.JPG": Data(photo)], "copying asks for the details of \(asked), copies \(files(dir).keys)")
         check(copier.has(seen), "it does not know what it has just copied")
         // what is already here, without its length: neither a reduced copy nor another photo with its name is the photo
-        let copy = dir.appendingPathComponent("2026-12-20/DSCF0001.JPG")
+        let copy = dir.appendingPathComponent("DSCF0001.JPG")
         try Data(small).write(to: copy)
         try FileManager.default.setAttributes([.modificationDate: seen.taken!], ofItemAtPath: copy.path)
         check(!copier.has(seen), "a reduced copy passes for the photo")
+        try FileManager.default.removeItem(at: copy) // and with it what Fujilink noted: this one is somebody else's
         try Data(photo).write(to: copy)
         check(!copier.has(seen), "another photo with the same name passes for it")
-        try Data(photo).write(to: dir.appendingPathComponent("2026-12-20/DSCF0001 (2).JPG"))
-        try FileManager.default.setAttributes([.modificationDate: seen.taken!], ofItemAtPath: dir.appendingPathComponent("2026-12-20/DSCF0001 (2).JPG").path)
+        try Data(photo).write(to: dir.appendingPathComponent("DSCF0001_2026-12-20.JPG"))
+        try FileManager.default.setAttributes([.modificationDate: seen.taken!], ofItemAtPath: dir.appendingPathComponent("DSCF0001_2026-12-20.JPG").path)
         check(copier.has(seen), "it does not find its second copy")
         // and back to browsing: the switches go off again
         let film = try look.info(3)
@@ -362,12 +421,39 @@ do {
         check(last[0xD226] == 0 && last[0xD227] == 0, "after copying, browsing goes on slowly: \(last)")
         // another file has been looked at since: the camera has to be told again which one is wanted, or it says nothing
         _ = try copier.copy(film, from: look)
-        check(files(dir)["2026-12-21/DSCF0003.MOV"] == Data(card[3]!.data), "a copy after looking at another file: \(files(dir).keys)")
+        check(files(dir)["DSCF0003.MOV"] == Data(card[3]!.data), "a copy after looking at another file: \(files(dir).keys)")
     } catch { check(false, "miniatures: \(error)") }
     look.close()
     usleep(20_000)
     check(mini.violations.isEmpty && mini.politeEnds == 1, "browsing and copying: \(mini.violations), \(mini.politeEnds)")
     mini.shutDown()
+    // a photo of a camera held on its side is shown upright, without the bars of its miniature: red is on the left as it comes
+    func halves() -> [UInt8] {
+        let c = CGContext(data: nil, width: 160, height: 120, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        c.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 7, width: 80, height: 106))
+        c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); c.fill(CGRect(x: 80, y: 7, width: 80, height: 106))
+        let d = NSMutableData(), dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, c.makeImage()!, nil); CGImageDestinationFinalize(dest)
+        return [UInt8](d as Data)
+    }
+    for (o, red) in [(1, "left"), (3, "right"), (6, "top"), (8, "bottom")] {
+        let cam = SimulatedCamera(files: [5: .init(name: "A.JPG", date: "20261220T101112", data: photo, thumbnail: halves(), orientation: o)])!
+        ms.port = cam.port
+        let s = CameraSession(settings: ms, log: SessionLog(folder: nil))
+        do {
+            try s.open()
+            let g = try s.glance(5), i = Miniature.upright(g.thumbnail!, of: g.item)!
+            var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+            CGContext(data: &px, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            func isRed(_ x: Int, _ y: Int) -> Bool { px[(y * i.width + x) * 4] > 150 && px[(y * i.width + x) * 4 + 2] < 100 }
+            let (w, h) = (i.width, i.height), at = ["left": isRed(3, h / 2), "right": isRed(w - 4, h / 2), "top": isRed(w / 2, 3), "bottom": isRed(w / 2, h - 4)]
+            check(g.item.orientation == o && (w, h) == (o > 4 ? (107, 160) : (160, 107)) && at[red]! && !at[["left": "right", "right": "left", "top": "bottom", "bottom": "top"][red]!]!,
+                  "orientation \(o): \(g.item.orientation), \(w)×\(h), red at \(at)")
+        } catch { check(false, "orientation \(o): \(error)") }
+        s.close()
+        cam.shutDown()
+    }
     // small copies are told apart
     var b = B(); b.alwaysReduced = small
     let red = visit(b, which: [1])
@@ -385,10 +471,10 @@ do {
     // a name that tries to go elsewhere
     for n in ["../../evil.JPG", "/etc/x.JPG", ".hidden", "a/b", "ñ.JPG", ""] {
         let e = visit(card: [9: .init(name: n, date: "20261220T101112", data: photo, width: 900, height: 600)])
-        check(e.error == nil && files(e.folder).keys.sorted() == ["2026-12-20/photo-9"], "name «\(n)»: \(files(e.folder).keys) \(String(describing: e.error))")
+        check(e.error == nil && files(e.folder).keys.sorted() == ["photo-9"], "name «\(n)»: \(files(e.folder).keys) \(String(describing: e.error))")
     }
     let undated = visit(card: [9: .init(name: "A.JPG", date: "2", data: photo, width: 900, height: 600)])
-    check(files(undated.folder).keys.sorted() == ["no date/A.JPG"], "without date: \(files(undated.folder).keys)")
+    check(files(undated.folder).keys.sorted() == ["A.JPG"], "without date: \(files(undated.folder).keys)")
     // nobody there
     var s = CameraSession.Settings(); s.host = "127.0.0.1"; s.port = 9; s.connectTimeout = 1
     do { try CameraSession(settings: s, log: SessionLog(folder: nil)).open(); check(false, "opens nothing") } catch {

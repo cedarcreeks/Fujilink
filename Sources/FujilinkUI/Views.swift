@@ -125,17 +125,19 @@ struct Cell: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Rectangle().fill(Color(nsColor: .underPageBackgroundColor))
-                .aspectRatio(3 / 2, contentMode: .fit)
-                .overlay {
-                    // The miniature is 4:3, with black bars around a 3:2 photo: filling the cell leaves them out.
-                    if let t = row.thumbnail { Image(nsImage: t).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(alignment: .bottomTrailing) {
-                    if row.already { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).padding(5) }
-                }
-                .overlay { if chosen { RoundedRectangle(cornerRadius: 4).strokeBorder(.tint, lineWidth: 3) } }
+            // The place is as tall as an upright photo needs, whatever comes: nothing moves while the miniatures arrive.
+            Color.clear.aspectRatio(1, contentMode: .fit).overlay(alignment: .bottom) {
+                Rectangle().fill(Color(nsColor: .underPageBackgroundColor))
+                    .overlay {
+                        if let t = row.thumbnail { Image(nsImage: t).resizable() } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(alignment: .bottomTrailing) {
+                        if row.already { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).padding(5) }
+                    }
+                    .overlay { if chosen { RoundedRectangle(cornerRadius: 4).strokeBorder(.tint, lineWidth: 3) } }
+                    .aspectRatio(row.thumbnail.map { $0.size.width / max(1, $0.size.height) } ?? 3 / 2, contentMode: .fit)
+            }
             Text(name).font(.caption).lineLimit(1)
         }
         .contentShape(Rectangle())

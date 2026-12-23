@@ -1,3 +1,4 @@
+import CoreWLAN
 import Darwin
 import Foundation
 
@@ -48,6 +49,9 @@ final class Link {
     private let log: SessionLog
     private let stop: Stop
     private(set) var usable = false
+    /// Of the answer being received: how many reads it came in, when the last one was and the longest silence between two.
+    private var reads = 0, lastRead = Date(), longestSilence: TimeInterval = 0
+    private var confirmsMore = false
     /// No answer is longer than a piece of a photo with its header; more is a camera that has lost the thread.
     static let longestAnswer = Int(Order.window) + 4096
 
@@ -128,8 +132,18 @@ final class Link {
             if n < 0 && (errno == EAGAIN || errno == EINTR) { continue }
             guard n > 0 else { throw LinkError.closed }
             got += n
+            let now = Date()
+            if reads > 0 { longestSilence = max(longestSilence, now.timeIntervalSince(lastRead)) }
+            (reads, lastRead) = (reads + 1, now)
         }
         return b
+    }
+
+    /// Whether macOS confirms every second packet at once, instead of letting some pile up: a sender that waits for the
+    /// confirmations goes faster with it. It changes nothing of what the camera is told.
+    func confirmMore(_ on: Bool) {
+        var v: Int32 = on ? 1 : 0
+        if setsockopt(fd, IPPROTO_TCP, TCP_SENDMOREACKS, &v, socklen_t(MemoryLayout<Int32>.size)) == 0 { confirmsMore = on }
     }
 
     // MARK: Orders
@@ -181,9 +195,11 @@ final class Link {
             let tid = transaction, t0 = Date(), doing = order.label
             try send(order.packet(transaction: tid), doing)
             let until = Date() + timeout
-            var content: [UInt8]?
+            var content: [UInt8]?, first: TimeInterval?
+            (reads, longestSilence) = (0, 0)
             while true {
                 let h = try receive(Wire.headerLength, until: until, doing)
+                first = first ?? -t0.timeIntervalSinceNow
                 let length = Int(Wire.u32(h, 0)), kind = Wire.u16(h, 4), code = Wire.u16(h, 6)
                 guard length >= Wire.headerLength, length <= Self.longestAnswer else { throw LinkError.garbled("\(doing): \(length) bytes") }
                 guard Wire.u32(h, 8) == tid else { throw LinkError.garbled("\(doing): the answer to another order") }
@@ -193,7 +209,8 @@ final class Link {
                 case .response:
                     let c = content ?? []
                     log.write(String(format: "%@ → %04X, %d bytes, %.0f ms", doing, code, c.count, -t0.timeIntervalSinceNow * 1000)
-                        + (order.showsContent && !c.isEmpty ? ": \(Wire.hex(c))" : ""))
+                        + (order.showsContent && !c.isEmpty ? ": \(Wire.hex(c))" : "")
+                        + (order.code == 0x101B ? String(format: "; first %.0f ms, silence %.0f ms, %d reads%@", (first ?? 0) * 1000, longestSilence * 1000, reads, confirmsMore ? ", confirming more" : "") : ""))
                     return Answer(code: code, content: c)
                 default: throw LinkError.garbled("\(doing): kind \(kind), code \(String(code, radix: 16))")
                 }
@@ -317,6 +334,13 @@ public enum Network {
     static func interface(near host: String) -> String? {
         let start = host.split(separator: ".").prefix(3).joined(separator: ".") + "."
         return addresses().first { $0.address.hasPrefix(start) && $0.interface.hasPrefix("en") }?.interface
+    }
+
+    /// How the radio is doing on the way to `host`, for the log: not the network's name, nor anything that identifies it.
+    static func radio(to host: String) -> String {
+        guard let name = interface(near: host), let w = CWWiFiClient.shared().interface(withName: name), w.transmitRate() > 0 else { return "not Wi-Fi" }
+        let c = w.wlanChannel()
+        return "\(Int(w.transmitRate())) Mb/s, \(w.rssiValue()) dBm, noise \(w.noiseMeasurement()) dBm, channel \(c?.channelNumber ?? 0), width \(c?.channelWidth.rawValue ?? 0), mode \(w.activePHYMode().rawValue)"
     }
 
     /// Whether the Mac may be on a camera's network. Some home networks use the same numbers: only the greeting tells.

@@ -56,6 +56,27 @@ public enum FileCheck {
         return i > 0 && d[i] == 0xD9 && d[i - 1] == 0xFF ? nil : "the photo has no end"
     }
 
+    /// How the camera was held, as the file itself says; 1 if it says nothing.
+    static func orientation(_ url: URL) -> Int {
+        let p = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        return p?[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    /// When a photo says that it was taken: the time on the camera's clock, written as if it were UTC, and the moment it was,
+    /// with the time zone that the photo gives or, without one, this Mac's. Nil if it is not a photo or says nothing.
+    static func taken(_ url: URL) -> (wall: Date, moment: Date)? {
+        guard let s = CGImageSourceCreateWithURL(url as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
+              let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any], let at = e[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        guard let here = f.date(from: at) else { return nil }
+        f.timeZone = TimeZone(identifier: "UTC")
+        guard let wall = f.date(from: at) else { return nil }
+        f.dateFormat = "yyyy:MM:dd HH:mm:ssXXXXX"
+        return (wall, (e[kCGImagePropertyExifOffsetTimeOriginal] as? String).flatMap { f.date(from: at + $0) } ?? here)
+    }
+
     /// Width and height in pixels of a JPEG.
     static func pixels(_ url: URL) -> (width: Int, height: Int)? {
         CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(size)
@@ -95,7 +116,7 @@ public enum FileCheck {
     }
 }
 
-/// Copies files from the camera into a folder, one folder per day. It never replaces a file.
+/// Copies files from the camera into a folder, all together. It never replaces a file.
 public struct Copier {
     public enum Outcome: Equatable, Sendable {
         /// `reduced`: the camera sent a smaller copy instead of the photo.
@@ -113,37 +134,67 @@ public struct Copier {
         return f.string(from: d)
     }
 
-    /// Where the file goes: its copy if it is already there (same day, name and length), or the first free name.
-    public func place(_ item: Item) -> (url: URL, exists: Bool) {
-        let dir = folder.appendingPathComponent(Self.day(item.taken))
-        for n in 1... {
-            let u = dir.appendingPathComponent(Self.name(item.name, n))
-            guard let a = try? FileManager.default.attributesOfItem(atPath: u.path) else { return (u, false) }
-            if let size = item.size, (a[.size] as? NSNumber)?.uint64Value == UInt64(size) { return (u, true) }
+    /// The names a file can have in the folder: the camera's own; if another photo has it, with its date; and then numbered.
+    private func names(_ item: Item) -> some Sequence<URL> {
+        let (stem, ext) = ((item.name as NSString).deletingPathExtension, (item.name as NSString).pathExtension)
+        return (0...).lazy.map { n in
+            let mark = n == 0 ? "" : item.taken == nil ? " (\(n + 1))" : "_\(Self.day(item.taken))" + (n == 1 ? "" : " (\(n))")
+            return folder.appendingPathComponent(stem + mark + (ext.isEmpty ? "" : ".\(ext)"))
         }
-        fatalError("unreachable")
     }
 
-    /// Whether a file seen at a glance, without its length, is already there: same day, name and moment, and as many pixels
-    /// (one that the camera reduced is not the photo). When in doubt, no: before copying, `copy` looks at the length.
+    /// Its copy, if one of the files with its names is it, and otherwise the first free name. A camera's numbers start again
+    /// every 9999 photos, so its name alone says nothing. The first name may be free and the photo be under the second.
+    private func look(for item: Item, isIt: (URL) -> Bool) -> (url: URL, exists: Bool) {
+        var free: URL?
+        for (n, u) in names(item).enumerated() {
+            if FileManager.default.fileExists(atPath: u.path) {
+                if isIt(u) { return (u, true) }
+            } else {
+                free = free ?? u
+                if n > 0 { break }
+            }
+        }
+        return (free!, false)
+    }
+
+    /// Every copy keeps, in an attribute of its file, what the camera said of it: that tells two photos apart without guessing,
+    /// and knows the one that has been edited since.
+    private static let markName = "io.github.cedarcreeks.fujilink"
+    private static func mark(_ item: Item) -> String { "\(item.name) \(item.taken.map { Int($0.timeIntervalSince1970) } ?? 0)" }
+    private static func mark(of u: URL) -> String? {
+        var b = [UInt8](repeating: 0, count: 200)
+        let n = getxattr(u.path, markName, &b, b.count, 0, 0)
+        return n > 0 ? String(decoding: b.prefix(n), as: UTF8.self) : nil
+    }
+
+    /// Of a file without that mark, which came by another way: whether it was taken when the camera says. A photo is asked for
+    /// the time it has inside, others for their file's. Whole quarters of an hour, up to a day, are taken for another time zone.
+    private static func sameMoment(_ u: URL, _ taken: Date) -> Bool {
+        let own = FileCheck.taken(u)?.wall ?? (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
+        guard let apart = own?.timeIntervalSince(taken) else { return false }
+        return abs(apart) < 86_401 && abs(apart - (apart / 900).rounded() * 900) < 1
+    }
+
+    /// Where the file goes: its copy if it is already there (same name, length and moment), or the first free name.
+    public func place(_ item: Item) -> (url: URL, exists: Bool) {
+        look(for: item) { u in
+            if let m = Self.mark(of: u) { return m == Self.mark(item) + " \(item.size ?? 0)" }
+            let size = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? NSNumber
+            return size?.uint64Value == item.size.map(UInt64.init) && item.taken.map { Self.sameMoment(u, $0) } ?? true
+        }
+    }
+
+    /// Whether a file seen at a glance, without its length, is already there: same name and moment, and as many pixels (one
+    /// that the camera reduced is not the photo). When in doubt, no: before copying, `copy` looks at the length.
     public func has(_ item: Item) -> Bool {
         if item.size != nil { return place(item).exists }
         guard let taken = item.taken else { return false }
-        let dir = folder.appendingPathComponent(Self.day(taken))
-        for n in 1... {
-            let u = dir.appendingPathComponent(Self.name(item.name, n))
-            guard let a = try? FileManager.default.attributesOfItem(atPath: u.path) else { return false }
-            guard let when = a[.modificationDate] as? Date, abs(when.timeIntervalSince(taken)) < 1 else { continue }
+        return look(for: item) { u in
+            guard Self.mark(of: u).map({ $0.hasPrefix(Self.mark(item) + " ") }) ?? Self.sameMoment(u, taken) else { return false }
             guard ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) else { return true }
-            if let p = FileCheck.pixels(u), max(p.width, p.height) >= Int(max(item.pixels.width, item.pixels.height)) { return true }
-        }
-        fatalError("unreachable")
-    }
-
-    /// The name of the file, or of its n-th namesake.
-    private static func name(_ s: String, _ n: Int) -> String {
-        let (stem, ext) = ((s as NSString).deletingPathExtension, (s as NSString).pathExtension)
-        return n == 1 ? s : "\(stem) (\(n))" + (ext.isEmpty ? "" : ".\(ext)")
+            return FileCheck.pixels(u).map { max($0.width, $0.height) >= Int(max(item.pixels.width, item.pixels.height)) } ?? false
+        }.exists
     }
 
     public func copy(_ handle: UInt32, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
@@ -152,7 +203,7 @@ public struct Copier {
 
     /// `item`, with its real length: what `CameraSession.info` has just said.
     public func copy(_ item: Item, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
-        let (url, exists) = place(item)
+        let (url, exists) = place(item), t0 = Date()
         if exists {
             session.log.write("\(item.name): already in the folder")
             return .alreadyThere(url)
@@ -173,7 +224,9 @@ public struct Copier {
             }
             do { try f.synchronize(); try f.close() } catch { throw CopyError.disk(error.localizedDescription) }
             if let why = FileCheck.problem(part, named: item.name) { throw CopyError.damaged(item.name, why) }
-            if let d = item.taken { try? FileManager.default.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: part.path) }
+            if let d = FileCheck.taken(part)?.moment ?? item.taken { try? FileManager.default.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: part.path) }
+            let mark = Array((Self.mark(item) + " \(item.size ?? 0)").utf8)
+            _ = setxattr(part.path, Self.markName, mark, mark.count, 0, 0)
             // fails instead of replacing if someone has put a file there meanwhile
             guard renamex_np(part.path, url.path, UInt32(RENAME_EXCL)) == 0 else { throw CopyError.disk(String(cString: strerror(errno))) }
         } catch {
@@ -183,7 +236,7 @@ public struct Copier {
             throw error
         }
         let reduced = FileCheck.pixels(url).map { max($0.width, $0.height) < Int(max(item.pixels.width, item.pixels.height)) } ?? false
-        session.log.write("\(item.name): copied, \(item.size ?? 0) bytes\(reduced ? ", REDUCED by the camera" : "")")
+        session.log.write("\(item.name): copied\(url.lastPathComponent == item.name ? "" : " as \(url.lastPathComponent)"), \(item.size ?? 0) bytes in \(String(format: "%.1f", -t0.timeIntervalSinceNow)) s, orientation \(item.orientation) (its own: \(FileCheck.orientation(url)))\(reduced ? ", REDUCED by the camera" : "")")
         return .copied(url, reduced: reduced)
     }
 }

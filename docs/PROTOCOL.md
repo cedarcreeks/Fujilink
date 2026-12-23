@@ -41,12 +41,18 @@ and every order the program can build; and one place only in the program writes 
 
 ## What a real camera said
 
-First test, on 23 December 2026: an X-T30 II with 587 files. It connected and showed miniatures; nothing was copied yet.
+First tests, on 23 December 2026: an X-T30 II with 587 files. It connected, showed the card and copied a photo whole: 17 MB in 7.8 s.
 
 - It did not ask for OK, and it opened the current gallery (20).
 - Its list begins with the newest day, and the newest files have the lowest numbers. The dates of the two ends of the list decide
   the order, in case another camera does the opposite.
 - With `D226` = 2 and `D227` = 1, a photo's details (`1008`) take 0.6 s and its miniature (`100A`) 0.02 s. The program asked for
-  the details twice per photo. Now it browses with both switches off and asks once; the length is only asked for when copying.
-- Not known yet: how long the details take with the switches off, and whether it gives RAF files over Wi-Fi (on others, the
-  gallery serves JPEGs only).
+  the details twice per photo. Now it browses with both switches off, which takes 0.12 s, and asks once; the length is only asked
+  for when copying.
+- The details say how the camera was held (`Orientation:8`, with EXIF's numbers), and the miniature comes lying down. Copying
+  writes both in the log, the camera's and the file's own, to compare them.
+- The time in the details has no time zone and is UTC: `20261222T141429` for a photo that says 16:14:29 +02:00 inside. The copy
+  gets the photo's.
+- Of the 7.8 s of that photo, 6.5 were the radio, at 2.6 MB/s, and 1.2 the camera preparing it (0.6 for the details with the
+  length, 0.6 before the first piece). Between one piece and the next, 2 ms: larger pieces would gain nothing.
+- Not known yet: whether it gives RAF files over Wi-Fi (on others, the gallery serves JPEGs only).

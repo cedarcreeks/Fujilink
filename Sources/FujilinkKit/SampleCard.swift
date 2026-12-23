@@ -5,9 +5,13 @@ import ImageIO
 /// A made-up card for the simulated camera: gradients with a horizon, as photos, two RAWs and a film. For trying the app
 /// and its tests without a camera.
 public enum SampleCard {
-    public static func jpeg(_ w: Int, _ h: Int, hue: Double) -> [UInt8] {
-        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+    /// `upright`: of a camera held on its side. The pixels lie down, and EXIF says how to turn them.
+    /// `taken`: what its EXIF says, with an X-T30 II's words («2026:12:22 16:14:29», «+02:00»).
+    public static func jpeg(_ width: Int, _ height: Int, hue: Double, upright: Bool = false, taken: (String, String)? = nil) -> [UInt8] {
+        let (w, h) = upright ? (height, width) : (width, height)
+        let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        if upright { c.translateBy(x: 0, y: Double(w)); c.rotate(by: -.pi / 2) }
         func colour(_ s: Double, _ v: Double, _ dh: Double = 0) -> CGColor {
             // hue, saturation and value to red, green and blue
             let k = { (n: Double) in (n + (hue + dh) * 6).truncatingRemainder(dividingBy: 6) }
@@ -25,7 +29,8 @@ public enum SampleCard {
         c.fillPath()
         let d = NSMutableData()
         let dest = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
-        CGImageDestinationAddImage(dest, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        CGImageDestinationAddImage(dest, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.9, kCGImagePropertyOrientation: upright ? 8 : 1,
+                    kCGImagePropertyExifDictionary: taken.map { [kCGImagePropertyExifDateTimeOriginal: $0.0, kCGImagePropertyExifOffsetTimeOriginal: $0.1] } ?? [:]] as CFDictionary)
         CGImageDestinationFinalize(dest)
         return [UInt8](d as Data)
     }
@@ -49,14 +54,15 @@ public enum SampleCard {
     public static func files(_ count: Int = 24) -> [UInt32: SimulatedCamera.File] {
         var out: [UInt32: SimulatedCamera.File] = [:]
         for n in 1...count {
-            let hue = Double(n * 37 % 100) / 100, photo = jpeg(1200, 800, hue: hue), mini = jpeg(160, 120, hue: hue)
+            let hue = Double(n * 37 % 100) / 100, upright = n % 5 == 2, photo = jpeg(1200, 800, hue: hue, upright: upright)
+            let mini = jpeg(160, 120, hue: hue, upright: upright)
             let day = String(format: "202612%02dT1%d%02d00", 18 + (n - 1) * 5 / count, n % 10, n % 60)
             var name = String(format: "DSCF%04d.JPG", 8900 + n), data = photo
             let noise = { (k: Int) in (0..<k).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ n) } }
             if n % 8 == 3 { (name, data) = (String(format: "DSCF%04d.RAF", 8900 + n), raf(preview: jpeg(300, 200, hue: hue), sensor: noise(6_000_000))) }
             if n == 6 { (name, data) = (String(format: "DSCF%04d.MOV", 8900 + n), film(noise(9_000_000))) }
             // the newest is number 1, as on an X-T30 II
-            out[UInt32(count + 1 - n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800)
+            out[UInt32(count + 1 - n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800, orientation: upright ? 8 : 1)
         }
         return out
     }

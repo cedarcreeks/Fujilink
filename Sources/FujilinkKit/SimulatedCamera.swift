@@ -6,9 +6,10 @@ import Foundation
 /// known here, is counted in `violations`.
 public final class SimulatedCamera: @unchecked Sendable {
     public struct File: Sendable {
-        public var name: String, date: String, data: [UInt8], thumbnail: [UInt8], width: UInt32, height: UInt32
-        public init(name: String, date: String, data: [UInt8], thumbnail: [UInt8] = [], width: UInt32 = 6240, height: UInt32 = 4160) {
+        public var name: String, date: String, data: [UInt8], thumbnail: [UInt8], width: UInt32, height: UInt32, orientation: Int
+        public init(name: String, date: String, data: [UInt8], thumbnail: [UInt8] = [], width: UInt32 = 6240, height: UInt32 = 4160, orientation: Int = 1) {
             (self.name, self.date, self.data, self.thumbnail, self.width, self.height) = (name, date, data, thumbnail, width, height)
+            self.orientation = orientation
         }
     }
     public struct Behaviour: Sendable {
@@ -222,7 +223,8 @@ public final class SimulatedCamera: @unchecked Sendable {
                 let size = real == 1 ? UInt32(served(f, gallery: gallery, whole: whole).count) : 0x19000
                 var b = Wire.join(Wire.bytes(UInt32(0x10001)), Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt16(0)), Wire.bytes(size))
                 b += Wire.join(Wire.bytes(UInt16(0x3801)), Wire.bytes(UInt32(f.thumbnail.count)), Wire.bytes(UInt32(160)), Wire.bytes(UInt32(120)))
-                b += Wire.join(Wire.bytes(f.width), Wire.bytes(f.height), [UInt8](repeating: 0, count: 18), Wire.string(f.name), Wire.string(f.date), [0, 0])
+                b += Wire.join(Wire.bytes(f.width), Wire.bytes(f.height), [UInt8](repeating: 0, count: 18), Wire.string(f.name), Wire.string(f.date), [0],
+                               Wire.string(f.name.hasSuffix("MOV") ? "" : "Orientation:\(f.orientation)"))
                 if how.misplacesLength { b.replaceSubrange(8..<17, with: Wire.bytes(UInt32(0x10_0000)) + [0] + Wire.bytes(size)) }
                 say(0x2001, b)
             case 0x100A:

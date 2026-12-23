@@ -9,9 +9,12 @@ public struct Item: Equatable, Sendable, Identifiable {
     public let size: UInt32?
     public let taken: Date?
     public let pixels: (width: UInt32, height: UInt32)
+    /// How the camera was held, with EXIF's numbers: 1 lying down, 6 and 8 on its sides, 3 upside down.
+    public let orientation: Int
 
     public static func == (a: Item, b: Item) -> Bool {
         a.handle == b.handle && a.name == b.name && a.size == b.size && a.taken == b.taken && a.pixels == b.pixels
+            && a.orientation == b.orientation
     }
 
     /// Reads the camera's description of a file (PTP's ObjectInfo). Nil if it is cut short.
@@ -23,6 +26,10 @@ public struct Item: Equatable, Sendable, Identifiable {
         size = realSize ? Self.length(b) : nil
         pixels = (Wire.u32(b, 26), Wire.u32(b, 30))
         taken = Wire.readString(b, &i).flatMap(Self.date)
+        // after the date of its last change, which it leaves empty: «Orientation:8». Films do not have it
+        _ = Wire.readString(b, &i)
+        let words = Wire.readString(b, &i) ?? "", mark = "Orientation:"
+        orientation = words.hasPrefix(mark) ? Int(words.dropFirst(mark.count)).flatMap { (1...8).contains($0) ? $0 : nil } ?? 1 : 1
     }
 
     /// The length of the file. Some cameras put 0 or 1 MiB in its place, and the length five bytes later (seen by two other
@@ -38,11 +45,12 @@ public struct Item: Equatable, Sendable, Identifiable {
         return plain && !s.isEmpty && !s.hasPrefix(".") && s.count <= 64 ? s : "photo-\(handle)"
     }
 
-    /// «20261223T101112», in the camera's clock, which has no time zone: taken as this Mac's.
+    /// «20261222T141429». It has no time zone; on an X-T30 II it is UTC: the photo of that moment says 16:14:29 +02:00 inside.
     static func date(_ s: String) -> Date? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd'T'HHmmss"
+        f.timeZone = TimeZone(identifier: "UTC")
         f.isLenient = false
         return f.date(from: String(s.prefix(15)))
     }
@@ -64,6 +72,8 @@ public final class CameraSession: @unchecked Sendable {
         public var settle: TimeInterval = 0.5
         /// Between one question and the next while the camera is busy or waits for its owner.
         public var pollEvery: TimeInterval = 0.3
+        /// To learn which is faster, half of the pieces are received with macOS confirming more often. The log says how each went.
+        public var trial = false
         /// Nil lets the camera's own versions choose, and tries the other if it says no.
         public var gallery: Order.Gallery?
         public init() {}
@@ -325,13 +335,16 @@ public final class CameraSession: @unchecked Sendable {
         var done = 0
         /// The last bytes received, to check the overlap when the camera cuts a piece short.
         var tail: [UInt8] = []
-        var short = 0
+        var short = 0, pieces = 0
+        log.write("radio: \(Network.radio(to: settings.host))")
         while done < size {
             if stop.isSet { throw LinkError.cancelled }
             // Pieces start on a multiple of 512: elsewhere these cameras are some forty times slower. If one comes so short
             // that it adds nothing, the next is asked for from the exact byte.
             let from = short == 0 ? done / 512 * 512 : done, back = done - from
             let want = min(Int(Order.window), size - from)
+            if settings.trial { link.confirmMore(pieces % 2 == 1) }
+            pieces += 1
             let b = try send(.part(handle, offset: UInt32(from), length: UInt32(want)), timeout: settings.pieceTimeout)
             guard b.count <= want else { throw LinkError.garbled("\(item.name): more bytes than asked for") }
             guard b.count > back else {

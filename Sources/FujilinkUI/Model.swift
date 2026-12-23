@@ -86,6 +86,8 @@ public final class LinkModel: ObservableObject {
         guard phase == .idle else { return }
         (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
         (places, firstToAsk, onScreen) = ([:], 0, [])
+        // «defaults write … FujilinkTrial -bool true» compares two ways of receiving, piece by piece, in the log
+        settings.trial = UserDefaults.standard.bool(forKey: "FujilinkTrial")
         let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
         (self.log, session, phase) = (log, s, .opening(.connecting))
         do {
@@ -113,7 +115,8 @@ public final class LinkModel: ObservableObject {
                 } else if !summed {
                     summed = true
                     let kinds = Dictionary(grouping: rows.compactMap(\.item)) { ($0.name as NSString).pathExtension.uppercased() }
-                    s.log.write("on the card: " + kinds.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", "))
+                    s.log.write("on the card: " + kinds.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
+                        + "; upright: \(rows.filter { [6, 8].contains($0.item?.orientation) }.count)")
                 } else if quiet.timeIntervalSinceNow < -3 {
                     try await ask(s) { try $0.stillHere() }
                 } else {
@@ -148,7 +151,7 @@ public final class LinkModel: ObservableObject {
             return number()
         }
         var r = rows[i]
-        (r.item, r.thumbnail, r.already) = (g.item, g.thumbnail.flatMap { NSImage(data: $0) }, r.already || Copier(folder: folder).has(g.item))
+        (r.item, r.thumbnail, r.already) = (g.item, g.thumbnail.flatMap { Miniature.upright($0, of: g.item) }.map { NSImage(cgImage: $0, size: .zero) }, r.already || Copier(folder: folder).has(g.item))
         rows[i] = r
     }
 
