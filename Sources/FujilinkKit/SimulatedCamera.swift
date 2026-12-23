@@ -24,6 +24,8 @@ public final class SimulatedCamera: @unchecked Sendable {
         public var listsOldestFirst = false
         /// The current gallery leaves the RAF files out, though it counts them: what an X-T30 II seems to do.
         public var currentHidesRaw = false
+        /// It says «access denied» about the RAF files, though it counts them: an X-T30 II (23-12-2026).
+        public var refusesRaw = false
         /// «I cannot list the files».
         public var refusesHandles = false
         public var busyGreetings = 0
@@ -65,7 +67,7 @@ public final class SimulatedCamera: @unchecked Sendable {
     private var heardOrders: [(code: UInt16, parameters: [UInt32], value: [UInt8])] = []
     private var bad: [String] = []
     private var goodbyes = 0, cleanEnds = 0
-    private var down = false
+    private var down = false, talking = false
     private var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
 
     public var orders: [(code: UInt16, parameters: [UInt32], value: [UInt8])] { lock.withLock { heardOrders } }
@@ -95,12 +97,24 @@ public final class SimulatedCamera: @unchecked Sendable {
                 guard poll(&p, 1, 20) > 0 else { continue }
                 let c = accept(fd, nil, nil)
                 if c < 0 { return }
+                self.lock.withLock { self.talking = true }
                 self.serve(c)
                 Darwin.close(c)
+                self.lock.withLock { self.talking = false }
             }
         }
     }
     public func shutDown() { lock.withLock { down = true } }
+    /// Waits until the visitor's last words have been read: they arrive in another thread, and what the camera heard is only
+    /// complete then. False if it is still talking after `seconds`.
+    @discardableResult public func waitForSilence(_ seconds: Double = 5) -> Bool {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while lock.withLock({ talking }) {
+            if Date() > end { return false }
+            usleep(500)
+        }
+        return true
+    }
 
     // MARK: One visitor
 
@@ -190,7 +204,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                     say(0x2001, Wire.join(Wire.bytes(UInt16(e.count)), e.flatMap { Wire.join(Wire.bytes($0.0), Wire.bytes($0.1)) }))
                 case 0xD222: say(0x2001, Wire.bytes(UInt32(files.count)))
                 case 0xD620, 0xD621:
-                    let listed = files.filter { !how.currentHidesRaw || !$0.value.name.hasSuffix("RAF") }.keys
+                    let listed = files.filter { !(how.currentHidesRaw || how.refusesRaw) || !$0.value.name.hasSuffix("RAF") }.keys
                     if p[0] == 0xD620 { say(0x2001, Wire.bytes(UInt32(listed.count))); continue }
                     let newest = listed.sorted { (files[$0]!.date, $0) > (files[$1]!.date, $1) }
                     say(0x2001, Wire.bytes(UInt32(newest.count)) + (how.listsOldestFirst ? newest.reversed() : newest).flatMap { Wire.bytes($0) })
@@ -221,6 +235,7 @@ public final class SimulatedCamera: @unchecked Sendable {
             case 0x9054, 0x9055: if gallery == 20 && !files.isEmpty { say(0x2001, [UInt8](repeating: 1, count: 64)) } else { say(0x2013) }
             case 0x1008:
                 guard gallery != 0, let f = files[p.first ?? 0] else { say(0x2009); continue }
+                if how.refusesRaw, f.name.hasSuffix("RAF") { say(0x200F); continue }
                 primed = p[0]
                 let thinks = real == 1 || whole == 2 ? how.detailsWhole : how.detailsQuick
                 if thinks > 0 { usleep(UInt32(thinks * 1_000_000)) }

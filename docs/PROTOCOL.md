@@ -57,5 +57,10 @@ First tests, on 23 December 2026: an X-T30 II with 587 files. It connected, show
   6.4 are that, 0.65 the details with the length, 0.65 the wait for the first piece and 0.27 the 17 ms before each of the others.
   Tried, and not kept: making macOS confirm every second packet, 3 % slower (415 ms a piece and not 403, p 0.002).
 - The orientation in the details is the one inside the photo in the eight photos copied (three at 8, five at 1).
-- It lists 581 JPG and 6 MP4, and no RAF, while saying that the card has 950 files (`D222`). Probably the others are the RAF
-  files, which it does not offer over Wi-Fi: not confirmed yet.
+- It lists 581 JPG and 6 MP4, and no RAF, while saying that the card has 950 files (`D222`); its owner shoots RAW + JPEG.
+- **The RAF files, asked for** (four sessions, only with the orders above). JPEGs and films have the first numbers, 1 to 588, and
+  the 363 after them are refused: `200F`, access denied, for the eight asked for between 589 and 951, in the current gallery and in the one
+  of earlier cameras (`DF01` = 11, twelve asked for), and also with the switches as for copying. A number past the end, 952, gets
+  another answer: `2009`, no such file. With `DF01` = 2 the card opens and every number asked for gets `2009`. Its list of files
+  (`1007`) is not available in any of the three. So this camera keeps its RAFs in this mode, and no order here changes it.
+- It gives the Mac a different address each time (192.168.16.2, 192.168.84.2…), with the mask 255.255.0.0.

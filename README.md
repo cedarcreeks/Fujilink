@@ -54,11 +54,14 @@ give its password to the phone: not yet.
 
 | camera | JPEG | RAF | film |
 |---|---|---|---|
-| X-T30 II | yes, whole | it lists none | yes, whole (MP4) |
+| X-T30 II | yes, whole | no: it refuses | yes, whole (MP4) |
 
-If you try yours, [say how it went](https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml). Do not
-count on RAF files: other projects have found that these cameras give only JPEGs over Wi-Fi, and RAFs by cable. If yours gives
-them, Fujilink copies them.
+If you try yours, [say how it went](https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml).
+
+**RAF files.** The X-T30 II counts them and answers "access denied" when asked for one
+([what was tried](docs/PROTOCOL.md)). It is the camera's own answer: no permission on the Mac changes it. Fujilink says how many
+files the camera keeps; to copy them, a cable or a card reader. If your camera does give them over its Wi-Fi, Fujilink lists and
+copies them.
 
 ## From the terminal
 

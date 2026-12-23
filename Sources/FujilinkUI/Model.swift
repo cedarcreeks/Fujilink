@@ -69,6 +69,9 @@ public final class LinkModel: ObservableObject {
     public var busy: Bool { ![.idle, .ready].contains(phase) }
     /// All of the card is in the list.
     public var listed: Bool { told == rows.count }
+    private var onTheCard = 0
+    /// How many files the camera counts and does not give: over Wi-Fi an X-T30 II says «access denied» about its RAF files.
+    public var kept: Int { max(0, onTheCard - rows.count) }
     /// How many files the camera has told of.
     public var told: Int { rows.reduce(0) { $0 + ($1.item == nil ? 0 : 1) } }
     /// What can be seen and is not on the Mac.
@@ -106,11 +109,11 @@ public final class LinkModel: ObservableObject {
         let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
         (self.log, session, phase) = (log, s, .opening(.connecting))
         do {
-            let (name, handles) = try await ask(s) { s in
+            let (name, handles, all) = try await ask(s) { s in
                 try s.open { step in DispatchQueue.main.async { if case .opening = self.phase { self.phase = .opening(step) } } }
-                return (s.cameraName, s.handles)
+                return (s.cameraName, s.handles, s.onTheCard)
             }
-            (camera, rows, phase) = (name, handles.map { Row(id: $0) }, .ready)
+            (camera, rows, phase, onTheCard) = (name, handles.map { Row(id: $0) }, .ready, all)
             number()
             filler = Task { await fill(s) }
         } catch { await end(error) }

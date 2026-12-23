@@ -305,26 +305,35 @@ public enum Network {
     public static let cameraAddress = "192.168.0.1"
     public static let commandPort: UInt16 = 55740
 
-    static func addresses() -> [(interface: String, address: String)] {
+    static func addresses() -> [(interface: String, address: String, mask: String)] {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return [] }
         defer { freeifaddrs(list) }
-        var found: [(String, String)] = []
+        var found: [(String, String, String)] = []
+        func text(_ a: UnsafeMutablePointer<sockaddr>) -> String? {
+            var b = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            return a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { inet_ntop(AF_INET, &$0.pointee.sin_addr, &b, socklen_t(b.count)) }.map { String(cString: $0) }
+        }
         var p = list
         while let e = p?.pointee {
             p = e.ifa_next
             guard let a = e.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) else { continue }
-            var b = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(a, socklen_t(a.pointee.sa_len), &b, socklen_t(b.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            found.append((String(cString: e.ifa_name), String(cString: b)))
+            guard let address = text(a), let mask = e.ifa_netmask.flatMap(text) else { continue }
+            found.append((String(cString: e.ifa_name), address, mask))
         }
         return found
     }
 
-    /// The interface with an address beside `host`'s (the same first three numbers); nil if there is none.
+    /// Whether `host` is on the network of this address, by its mask. An X-T30 II, which is 192.168.0.1, gives the Mac a different
+    /// address each time (192.168.16.2, 192.168.84.2…) with the mask 255.255.0.0: the first three numbers say nothing.
+    static func reaches(_ host: String, from address: String, mask: String) -> Bool {
+        let n = [host, address, mask].map { UInt32(bigEndian: inet_addr($0)) }
+        return n[2] != 0 && n[0] & n[2] == n[1] & n[2]
+    }
+
+    /// The interface whose network has `host` in it; nil if there is none.
     static func interface(near host: String) -> String? {
-        let start = host.split(separator: ".").prefix(3).joined(separator: ".") + "."
-        return addresses().first { $0.address.hasPrefix(start) && $0.interface.hasPrefix("en") }?.interface
+        addresses().first { $0.interface.hasPrefix("en") && reaches(host, from: $0.address, mask: $0.mask) }?.interface
     }
 
     /// Whether the Mac may be on a camera's network. Some home networks use the same numbers: only the greeting tells.

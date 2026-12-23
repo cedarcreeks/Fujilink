@@ -154,7 +154,7 @@ public final class CameraSession: @unchecked Sendable {
             let listed = Set(handles), out = (1...o.onTheCard).filter { !listed.contains($0) }
             ask += out.prefix(4) + out.dropFirst(out.count / 2).prefix(2) + out.suffix(2)
         }
-        var done = Set<UInt32>()
+        var done = Set<UInt32>(), refused: [UInt32] = []
         for h in ask where done.insert(h).inserted {
             if stop.isSet { throw LinkError.cancelled }
             do {
@@ -163,8 +163,21 @@ public final class CameraSession: @unchecked Sendable {
                 let b = try send(.info(h), timeout: settings.answerTimeout)
                 guard let item = Item(handle: h, info: b, realSize: false) else { o.seen.append((h, "\(b.count) bytes")); continue }
                 o.seen.append((h, String(format: "%@ %04X", item.name, Wire.u16(b, 4))))
-                if o.raw == nil, item.name.uppercased().hasSuffix(".RAF") { o.raw = item }
-            } catch let e as LinkError where !e.endsTheConnection { o.seen.append((h, "\(e)")) }
+                if o.raw == nil, item.kind == .raw { o.raw = item }
+            } catch let e as LinkError where !e.endsTheConnection {
+                o.seen.append((h, "\(e)"))
+                refused.append(h)
+            }
+        }
+        // the refused ones again, with the switches as for copying; and two numbers past the end, to tell «not for you» from
+        // «there is no such file»
+        for h in refused.prefix(8) + [o.onTheCard + 1, o.onTheCard + 50] {
+            if stop.isSet { throw LinkError.cancelled }
+            do {
+                let item = try info(h)
+                o.seen.append((h, "as for copying: \(item.name), \(item.size ?? 0) bytes"))
+                if o.raw == nil, item.kind == .raw { o.raw = item }
+            } catch let e as LinkError where !e.endsTheConnection { o.seen.append((h, "as for copying: \(e)")) }
         }
         return o
     }
@@ -215,6 +228,8 @@ public final class CameraSession: @unchecked Sendable {
     }
 
     private var known: [UInt16: UInt32] = [:]
+    /// How many files the camera says that there are on the card, also those that it does not give.
+    public var onTheCard: Int { Int(known[0xD222] ?? 0) }
     @discardableResult private func news() throws -> [UInt16: UInt32] {
         let e = Self.events(try send(.read(.events), timeout: settings.answerTimeout))
         known.merge(e) { $1 }

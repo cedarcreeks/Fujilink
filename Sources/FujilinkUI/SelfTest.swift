@@ -125,10 +125,25 @@ public enum SelfTest {
         try? await Task.sleep(for: .seconds(4))
         step("does not go silent", cam.orders.count > before && m.phase == .ready)
         await m.disconnect()
-        try? await Task.sleep(for: .milliseconds(100))
+        cam.waitForSilence()
         step("says goodbye", cam.politeEnds == 1 && m.phase == .idle, ["goodbyes": cam.politeEnds])
         step("nothing said that is not on the list", cam.violations.isEmpty, ["violations": cam.violations])
         cam.shutDown()
+
+        // a camera that counts its RAF files and does not give them, in the two galleries it may open: the window says how many
+        for g in [Order.Gallery.current, .remote] {
+            how = .init(); (how.refusesRaw, how.refusesHandles) = (true, true)
+            cam = camera(how)
+            m.settings.gallery = g
+            await m.connect()
+            let all = await until(10) { m.listed }
+            if g == .current { await picture("9_no_raf") }
+            step("says how many files the camera keeps, gallery \(g.rawValue)", all && m.rows.count == 21 && m.kept == 3 && m.count(.raw) == 0,
+                 ["rows": m.rows.count, "kept": m.kept])
+            await m.disconnect()
+            cam.shutDown()
+        }
+        m.settings.gallery = nil
 
         // a camera as slow as a real one (X-T30 II, first test: 0.6 s for a photo's details with its length), with 300 photos:
         // what is on the screen arrives first, also after jumping to the end
@@ -170,7 +185,7 @@ public enum SelfTest {
         step("a slow camera: the screen comes first", first && last && firstTook < 6 && lastTook < 8 && told < 150,
              ["top": firstTook, "end": lastTook, "told": told, "of": m.rows.count, "scrolled": scroll != nil])
         await m.disconnect()
-        try? await Task.sleep(for: .milliseconds(100))
+        cam.waitForSilence()
         step("and nothing odd was said to it", cam.politeEnds == 1 && cam.violations.isEmpty, ["violations": cam.violations])
         cam.shutDown()
 
@@ -184,7 +199,7 @@ public enum SelfTest {
         _ = await until(10) { m.copying.index >= 3 }
         m.stop()
         await copying.value
-        try? await Task.sleep(for: .milliseconds(100))
+        cam.waitForSilence()
         let left = (FileManager.default.enumerator(at: copies, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.lastPathComponent.hasSuffix("part") }
         step("stops without leaving anything halfway", m.phase == .idle && m.problem == Tx.t("e.cancelled") && left.isEmpty && cam.politeEnds == 1 && cam.violations.isEmpty,
              ["said": m.problem ?? "", "left": left.map(\.lastPathComponent), "goodbyes": cam.politeEnds, "result": m.result])

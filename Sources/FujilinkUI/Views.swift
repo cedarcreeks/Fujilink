@@ -132,10 +132,11 @@ struct Kinds: View {
                 }
                 .toggleStyle(.checkbox)
             }
+            .disabled(model.phase == .copying)
+            if model.kept > 0 { Text(String(format: Tx.t("kept"), model.kept)).foregroundStyle(.secondary).monospacedDigit() }
             Spacer()
         }
         .font(.callout)
-        .disabled(model.phase == .copying)
     }
 }
 

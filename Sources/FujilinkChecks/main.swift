@@ -164,7 +164,7 @@ func film(_ n: Int) -> [UInt8] {
 do {
     let cam = SimulatedCamera(files: [:])!
     forbidden(cam.port)
-    usleep(20_000)
+    cam.waitForSilence()
     check(cam.violations.isEmpty && cam.orders.map(\.code) == [0x1002, 0x1015], "the camera heard \(cam.violations) \(cam.orders.map(\.code))")
     cam.shutDown()
 }
@@ -202,7 +202,7 @@ func visit(_ how: SimulatedCamera.Behaviour = .init(), card: [UInt32: SimulatedC
         }
     } catch { out.error = error }
     session.close()
-    usleep(20_000)
+    cam.waitForSilence()
     return out
 }
 func files(_ u: URL) -> [String: Data] {
@@ -352,8 +352,33 @@ do {
         let raws = o.seen.filter { $0.what.contains(".RAF") }.count, hides = g == .current
         check(o.listed == (hides ? 21 : 24) && o.onTheCard == 24 && o.plainList == 24 && raws == 3 && o.raw != nil,
               "what gallery \(g) offers: \(o.listed) of \(o.onTheCard), plain \(String(describing: o.plainList)), \(raws) RAF")
-        check(c.violations.isEmpty && Set(o.seen.map(\.handle)).count == o.seen.count, "asking what gallery \(g) offers: \(c.violations)")
+        c.waitForSilence()
+        check(c.violations.isEmpty, "asking what gallery \(g) offers: \(c.violations)")
     }
+    // and with one that refuses them, as an X-T30 II does: every number is asked for, and what is refused, once more as for copying
+    do {
+        b = .init(); b.refusesRaw = true; b.refusesHandles = true
+        let c = SimulatedCamera(files: SampleCard.files(24), behaviour: b)!
+        var s = CameraSession.Settings()
+        (s.host, s.port, s.settle) = ("127.0.0.1", c.port, 0.01)
+        let session = CameraSession(settings: s, log: SessionLog(folder: nil))
+        let o = Swift.Result { try session.open(); return try session.offer(looking: 24) }
+        session.close()
+        c.waitForSilence()
+        if case let .success(o) = o {
+            let again = o.seen.filter { $0.what.hasPrefix("as for copying") }
+            check(o.listed == 21 && o.onTheCard == 24 && o.plainList == nil && o.raw == nil, "a camera that refuses RAFs: \(o.listed) of \(o.onTheCard)")
+            check(again.filter { $0.what.contains("200F") }.count == 3 && again.filter { $0.what.contains("2009") }.count == 2, "the refused ones, once more: \(again)")
+            check(c.violations.isEmpty && c.politeEnds == 1, "a camera that refuses RAFs: \(c.violations)")
+        } else { check(false, "a camera that refuses RAFs: \(o)") }
+    }
+    // whether the Mac is on the camera's network, with the addresses that an X-T30 II gave (23-12-2026) and with others
+    for (a, m, yes) in [("192.168.16.2", "255.255.0.0", true), ("192.168.84.2", "255.255.0.0", true), ("192.168.0.5", "255.255.255.0", true),
+                        ("192.168.1.132", "255.255.255.0", false), ("172.20.10.9", "255.255.255.240", false), ("10.0.0.2", "255.0.0.0", false),
+                        ("169.254.8.1", "255.255.0.0", false), ("192.168.0.5", "0.0.0.0", false)] {
+        check(Network.reaches(Network.cameraAddress, from: a, mask: m) == yes, "\(a) with \(m): on the camera's network, \(!yes)")
+    }
+    check(Network.addresses().contains { $0 == ("lo0", "127.0.0.1", "255.0.0.0") }, "the Mac's own addresses: \(Network.addresses())")
     // the kind, by the name
     for (n, k) in [("DSCF0001.JPG", Item.Kind.jpeg), ("a.raf", .raw), ("DSCF0002.MOV", .film), ("DSCF0002.mp4", .film), ("DSCF0003.HIF", .heif), ("photo-7", .jpeg)] {
         let i = Item(handle: 1, info: [UInt8](repeating: 0, count: 52) + Wire.string(n) + [0, 0, 0, 0], realSize: false)
@@ -444,7 +469,7 @@ do {
         check(files(dir)["DSCF0003.MOV"] == Data(card[3]!.data), "a copy after looking at another file: \(files(dir).keys)")
     } catch { check(false, "miniatures: \(error)") }
     look.close()
-    usleep(20_000)
+    mini.waitForSilence()
     check(mini.violations.isEmpty && mini.politeEnds == 1, "browsing and copying: \(mini.violations), \(mini.politeEnds)")
     mini.shutDown()
     // a photo of a camera held on its side is shown upright, without the bars of its miniature: red is on the left as it comes
