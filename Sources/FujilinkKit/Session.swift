@@ -6,7 +6,9 @@ public struct Item: Equatable, Sendable, Identifiable {
     public let handle: UInt32
     public let name: String
     /// The length of the file, or nil when the camera gives a placeholder instead.
-    public let size: UInt32?
+    public let size: Int?
+    /// Of a card in the Mac, whose times are read with the zone that the Mac has then. Over Wi-Fi they are always in UTC.
+    let fromCard: Bool
     public let taken: Date?
     public let pixels: (width: UInt32, height: UInt32)
     /// How the camera was held, with EXIF's numbers: 1 lying down, 6 and 8 on its sides, 3 upside down.
@@ -17,8 +19,9 @@ public struct Item: Equatable, Sendable, Identifiable {
             && a.orientation == b.orientation
     }
 
-    /// Whether it is the same photo, seen at two moments: its number may have changed and its length be known only once.
-    public func isSame(as o: Item) -> Bool { name == o.name && taken == o.taken && pixels == o.pixels && orientation == o.orientation }
+    /// Whether it is the same photo, seen at two moments: its number may have changed, and its length and how it was held be known
+    /// only once.
+    public func isSame(as o: Item) -> Bool { name == o.name && taken == o.taken && pixels == o.pixels && (size == nil || o.size == nil || size == o.size) }
 
     /// By the name, which is what its owner sees: some cameras say that everything is a JPEG.
     public enum Kind: String, CaseIterable, Sendable { case jpeg = "JPEG", heif = "HEIF", raw = "RAF", film }
@@ -37,13 +40,22 @@ public struct Item: Equatable, Sendable, Identifiable {
         guard b.count > i, let name = Wire.readString(b, &i) else { return nil }
         self.handle = handle
         self.name = Self.safeName(name, handle: handle)
-        size = realSize ? Self.length(b) : nil
+        size = realSize ? Int(Self.length(b)) : nil
+        fromCard = false
         pixels = (Wire.u32(b, 26), Wire.u32(b, 30))
         taken = Wire.readString(b, &i).flatMap(Self.date)
         // after the date of its last change, which it leaves empty: «Orientation:8». Films do not have it
         _ = Wire.readString(b, &i)
         let words = Wire.readString(b, &i) ?? "", mark = "Orientation:"
         orientation = words.hasPrefix(mark) ? Int(words.dropFirst(mark.count)).flatMap { (1...8).contains($0) ? $0 : nil } ?? 1 : 1
+    }
+
+    /// A file of a card. How the camera was held comes with its miniature.
+    init(handle: UInt32, file f: CardFile, orientation: Int = 1) {
+        (self.handle, name, size, taken, pixels, self.orientation, fromCard) = (handle, Self.safeName(f.name, handle: handle), f.size, f.date, f.pixels, orientation, true)
+    }
+    func held(_ way: Int) -> Item {
+        Item(handle: handle, file: CardFile(name: name, size: size ?? 0, date: taken, pixels: pixels), orientation: (1...8).contains(way) ? way : 1)
     }
 
     /// The length of the file. Some cameras put 0 or 1 MiB in its place, and the length five bytes later (seen by two other
@@ -88,12 +100,15 @@ public final class CameraSession: @unchecked Sendable {
         public var pollEvery: TimeInterval = 0.3
         /// Nil lets the camera's own versions choose, and tries the other if it says no.
         public var gallery: Order.Gallery?
+        /// How long to wait for a camera in PC AUTO SAVE to call.
+        public var callTimeout: TimeInterval = 900
+        var doorbell = Doorbell.Ports()
         public init() {}
     }
-    public enum Step: Equatable, Sendable { case connecting, greeting, waitingForOK, openingGallery, ready }
+    public enum Step: Equatable, Sendable { case waitingToBeCalled, registered, connecting, greeting, waitingForOK, openingGallery, ready }
 
     public let log: SessionLog
-    public let stop = Stop()
+    public let stop: Stop
     public private(set) var cameraName = ""
     public private(set) var gallery: Order.Gallery?
     /// Newest first.
@@ -102,9 +117,13 @@ public final class CameraSession: @unchecked Sendable {
     private let settings: Settings
     private var realSizes = false, wholePhotos = false
 
-    public init(settings: Settings = Settings(), log: SessionLog) {
+    /// It was the camera that called, in PC AUTO SAVE: another way in, and no miniatures.
+    private var called = false
+
+    public init(settings: Settings = Settings(), log: SessionLog, stop: Stop = Stop()) {
         self.settings = settings
         self.log = log
+        self.stop = stop
         link = Link(log: log, stop: stop)
     }
 
@@ -260,6 +279,7 @@ public final class CameraSession: @unchecked Sendable {
     }
 
     private func openGallery(state: UInt32) throws {
+        if state == 3 { return try openAutoSave() }
         _ = try value(.imageVersion)
         let object = try value(.objectVersion)
         let remote = try value(.remoteVersion)
@@ -338,6 +358,24 @@ public final class CameraSession: @unchecked Sendable {
         handles = try allHandles()
     }
 
+    /// A camera in PC AUTO SAVE: it numbers from 1 the files that it wants to give, RAF included. What goes in `mode` has two
+    /// possible values, and which one a camera takes is not known beforehand: 3, its own state, as with the others; or 5.
+    private func openAutoSave() throws {
+        called = true
+        do { try send(.set(.autoSave(.itsState)), timeout: settings.acceptTimeout) } catch let e as LinkError where !e.endsTheConnection {
+            log.write("mode 3 no: \(e)")
+            try send(.set(.autoSave(.remote)), timeout: settings.acceptTimeout)
+        }
+        try news()
+        if let v = try value(.autoSaveVersion) { try send(.set(.agree(.autoSave, v)), timeout: settings.answerTimeout) }
+        try setRealSizes(true)
+        let n = known[0xD222] ?? 0
+        guard n < 100_000 else { throw LinkError.garbled("\(n) files") }
+        handles = n == 0 ? [] : (1...n).map { $0 }
+        log.write("PC AUTO SAVE: \(n) files")
+        try putNewestFirst()
+    }
+
     /// A PTP list: how many, then each one. Nil if it does not add up.
     static func list(_ b: [UInt8]) -> [UInt32]? {
         guard b.count >= 4 else { return nil }
@@ -375,9 +413,9 @@ public final class CameraSession: @unchecked Sendable {
     /// copying; to look at the card, without it.
     public func info(_ handle: UInt32, realSize: Bool = true) throws -> Item {
         try setWholePhotos(realSize)
-        try setRealSizes(realSize)
+        try setRealSizes(realSize || called)
         let b = try send(.info(handle), timeout: settings.answerTimeout)
-        guard let item = Item(handle: handle, info: b, realSize: realSize) else { throw LinkError.garbled("details of \(handle): \(b.count) bytes") }
+        guard let item = Item(handle: handle, info: b, realSize: realSize || called) else { throw LinkError.garbled("details of \(handle): \(b.count) bytes") }
         return item
     }
 
@@ -386,6 +424,7 @@ public final class CameraSession: @unchecked Sendable {
     /// just before never gets an answer.
     public func glance(_ handle: UInt32) throws -> (item: Item, thumbnail: Data?) {
         let item = try info(handle, realSize: false)
+        if called { return (item, nil) }
         do {
             let b = try send(.thumbnail(handle), timeout: settings.pieceTimeout)
             return (item, FileCheck.isSmall(Data(b)) ? Data(b) : nil)
@@ -397,7 +436,7 @@ public final class CameraSession: @unchecked Sendable {
     /// same as the camera's: otherwise it is not the same file.
     public func read(_ wanted: Item, after had: (count: Int, tail: [UInt8]) = (0, []), progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws {
         let handle = wanted.handle, item = described == handle && wanted.size != nil ? wanted : try info(handle)
-        guard let size = item.size.map(Int.init), size > 0 else { throw LinkError.garbled("\(item.name) has no length") }
+        guard let size = item.size, size > 0 else { throw LinkError.garbled("\(item.name) has no length") }
         guard had.count <= size, had.tail.count == min(511, had.count) else { throw LinkError.garbled("\(item.name) is shorter than what had arrived") }
         var done = had.count
         /// The last bytes received, to check the overlap when the camera cuts a piece short.

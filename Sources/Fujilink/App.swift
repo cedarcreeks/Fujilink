@@ -32,12 +32,13 @@ struct FujilinkApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = LinkModel()
     private var simulated: SimulatedCamera?
-    private var test: String?
+    private var test: String?, card: String?
 
     override init() {
         super.init()
         let a = CommandLine.arguments
         if let i = a.firstIndex(of: "--self-test"), i + 1 < a.count { test = a[i + 1] }
+        if let i = a.firstIndex(of: "--card"), i + 1 < a.count { card = a[i + 1] }
         if a.contains("--simulate") {
             var how = SimulatedCamera.Behaviour()
             (how.waitsForOK, how.pause) = (8, 0.02)
@@ -52,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // a bare executable (swift run) is not a foreground app until it says so
         NSApp.setActivationPolicy(.regular)
         if test == nil { NSApp.activate(ignoringOtherApps: true) }
-        if let test { Task { exit(await SelfTest.run(model, report: URL(fileURLWithPath: test)) ? 0 : 1) } }
+        if let test { Task { exit(await SelfTest.run(model, report: URL(fileURLWithPath: test), card: card) ? 0 : 1) } }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
     /// The camera is told goodbye, also when the app is closed in the middle of a photo.

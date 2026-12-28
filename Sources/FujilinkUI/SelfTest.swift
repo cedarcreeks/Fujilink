@@ -6,7 +6,8 @@ import FujilinkKit
 /// what it should. The person's folder and settings are not touched.
 @MainActor
 public enum SelfTest {
-    public static func run(_ m: LinkModel, report: URL) async -> Bool {
+    /// `card`: the name of a card connected to the Mac with the made-up files, which the app sees and copies as any other.
+    public static func run(_ m: LinkModel, report: URL, card: String? = nil) async -> Bool {
         var steps: [[String: Any]] = [], ok = true
         func step(_ name: String, _ pass: Bool, _ detail: [String: Any] = [:]) {
             ok = ok && pass
@@ -232,6 +233,45 @@ public enum SelfTest {
         step("says that the camera hung up", m.phase == .idle && m.problem == Tx.t("e.closed") && !m.rows.isEmpty, ["said": m.problem ?? "", "result": m.result])
         await picture("6_hung_up")
         cam.shutDown()
+
+        // a camera that sends its photos: from inside the sandbox, it can call
+        try? FileManager.default.removeItem(at: copies)
+        m.forget()
+        m.explainsSending = true
+        await picture("12_waiting_for_a_call")
+        how = .init(); how.state = 3
+        cam = camera(how)
+        cam.callsThisMac(m.settings)
+        await m.connect(.autoSave)
+        let gave = await until(10) { m.listed }
+        arrived = []
+        await m.copy(m.newOnes)
+        let sent = SampleCard.files(24).values.allSatisfy { f in arrived.contains { $0.lastPathComponent == f.name && (try? Data(contentsOf: $0)) == Data(f.data) } }
+        step("copies what a camera sends, RAF too", gave && arrived.count == 24 && sent && m.count(.raw) == 3 && m.phase == .ready, ["copied": arrived.count, "said": m.problem ?? "", "result": m.result])
+        await m.disconnect()
+        cam.waitForSilence()
+        step("nothing else was said to it", cam.violations.isEmpty && cam.politeEnds == 1, ["violations": cam.violations])
+        cam.shutDown()
+        m.explainsSending = false
+
+        // through macOS, from inside the sandbox
+        if let card {
+            try? FileManager.default.removeItem(at: copies)
+            m.forget()
+            m.lookForCards()
+            let seen = await until(10) { m.connected.contains { $0.name == card } }
+            await picture("10_a_card")
+            if let c = m.connected.first(where: { $0.name == card }) { await m.connect(.cable(c)) }
+            let whole = await until(20) { !m.rows.isEmpty && m.rows.allSatisfy { $0.thumbnail != nil || $0.item?.kind == .raw } }
+            step("sees a card and lists it", seen && whole && m.rows.count == 24 && m.count(.raw) == 3 && m.kept == 0, ["seen": seen, "rows": m.rows.count, "said": m.problem ?? ""])
+            arrived = []
+            await m.copy(m.newOnes)
+            let good = SampleCard.files(24).values.filter { !$0.name.hasSuffix("MOV") }
+                .allSatisfy { f in arrived.contains { $0.lastPathComponent == f.name && (try? Data(contentsOf: $0)) == Data(f.data) } }
+            step("copies a card, identical", arrived.count == 24 && good && m.phase == .ready && m.newOnes.isEmpty, ["copied": arrived.count, "result": m.result, "said": m.problem ?? ""])
+            await picture("11_the_card_copied")
+            await m.disconnect()
+        }
 
         if let d = try? JSONSerialization.data(withJSONObject: ["pass": ok, "steps": steps], options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: report) }
         for s in steps where s["pass"] as? Bool != true { print("FAIL: \(s)") }

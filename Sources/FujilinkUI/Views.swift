@@ -21,7 +21,7 @@ public struct LinkView: View {
         .id(language)
         .frame(minWidth: 760, minHeight: 520)
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in model.lookAtNetwork() }
-        .onAppear { model.lookAtNetwork() }
+        .onAppear { model.lookAtNetwork(); model.lookForCards() }
     }
 }
 
@@ -35,6 +35,8 @@ struct Guide: View {
                 Text(Tx.t("title")).font(.title2.weight(.semibold))
                 Label(Tx.t("readOnly"), systemImage: "lock").foregroundStyle(.secondary)
                 if model.simulated { Label(Tx.t("simulated"), systemImage: "wand.and.stars").foregroundStyle(.orange) }
+                Cards(model: model)
+                Text(Tx.t("byWifi")).font(.headline)
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, Tx.t("step1"))
                     step(2, Tx.t("step2"), note: Tx.t(model.mayBeOnCamera ? "network.yes" : "network.no"), done: model.mayBeOnCamera)
@@ -47,7 +49,7 @@ struct Guide: View {
                             .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
                     case let .opening(s):
                         ProgressView().controlSize(.small)
-                        Text(Tx.t("s.\(s)")).fontWeight(s == .waitingForOK ? .semibold : .regular)
+                        Text(Tx.t("s.\(s)")).fontWeight([.waitingForOK, .registered].contains(s) ? .semibold : .regular)
                         Button(Tx.t("stop")) { model.stop() }
                     default:
                         ProgressView().controlSize(.small)
@@ -56,6 +58,16 @@ struct Guide: View {
                 }
                 .frame(minHeight: 32)
                 if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                DisclosureGroup(Tx.t("bySending"), isExpanded: $model.explainsSending) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(Tx.t("send.what")).font(.callout).foregroundStyle(.secondary)
+                        step(1, Tx.t("send.1"))
+                        step(2, Tx.t("send.2"))
+                        step(3, Tx.t("send.3"))
+                        Button(Tx.t("send.wait")) { Task { await model.connect(.autoSave) } }.controlSize(.large).disabled(model.phase != .idle)
+                    }
+                    .padding(.top, 10)
+                }
                 Text(Tx.t("noInternet")).font(.callout).foregroundStyle(.secondary)
                 Text(Tx.t("originals")).font(.callout).foregroundStyle(.secondary)
             }
@@ -77,12 +89,29 @@ struct Guide: View {
     }
 }
 
+/// By cable, or with the card in the Mac: the shortest way, and the only one for the RAF files of many cameras.
+struct Cards: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Tx.t("byCable")).font(.headline)
+            ForEach(model.connected) { c in
+                Button { Task { await model.connect(.cable(c)) } } label: { Label(String(format: Tx.t("open"), c.name), systemImage: "sdcard") }
+                    .controlSize(.large).disabled(model.phase != .idle)
+            }
+            Text(Tx.t(model.connected.isEmpty ? "cable.none" : "cable.some")).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct Gallery: View {
     @ObservedObject var model: LinkModel
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
+                if model.phase == .idle { Button { model.forget() } label: { Label(Tx.t("back"), systemImage: "chevron.left") } }
                 Text(model.camera).font(.headline)
                 Text(String(format: Tx.t("photos"), model.rows.count)).foregroundStyle(.secondary)
                 Spacer()
@@ -91,7 +120,7 @@ struct Gallery: View {
                 }
                 .disabled(model.phase != .ready || model.selection.isEmpty && !model.canChooseAll)
                 if model.phase == .idle {
-                    Button(Tx.t("connect")) { Task { await model.connect() } }
+                    Button(Tx.t("connect")) { Task { await model.connect(model.route) } }
                 } else {
                     Button(Tx.t("disconnect")) { Task { await model.disconnect() } }.disabled(model.phase != .ready)
                 }
@@ -177,7 +206,9 @@ struct BottomBar: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(model.result, id: \.self) { Text($0).font(.callout) }
             if case let .returning(s) = model.phase {
-                Label(Tx.t(s == .waitingForOK ? "s.waitingForOK" : "s.returning"), systemImage: "moon.zzz").font(.callout)
+                if model.route == .wifi { Label(Tx.t(s == .waitingForOK ? "s.waitingForOK" : "s.returning"), systemImage: "moon.zzz").font(.callout) } else {
+                    Label(Tx.t(model.route == .autoSave ? "send.waiting" : "unplugged.waiting"), systemImage: "cable.connector.slash").font(.callout)
+                }
             }
             if [.idle, .ready].contains(model.phase), !model.rows.isEmpty, let p = model.problem {
                 Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)

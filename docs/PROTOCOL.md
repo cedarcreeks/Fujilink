@@ -7,8 +7,8 @@ standard of the cameras' USB) in Fujifilm's own packets. Little-endian throughou
 |---|---|---|
 | greeting (82 bytes) and goodbye (8 bytes) | introduces itself with a name; says it is leaving | no |
 | `1002`, `1003` | opens and closes the session | no |
-| `1015` read a property | only ten: what it is waiting for, how many files, its versions | no |
-| `1016` move a switch | only the five below | in the session, which ends with it |
+| `1015` read a property | only eleven: what it is waiting for, how many files, its versions | no |
+| `1016` move a switch | only the six below | in the session, which ends with it |
 | `1007`, `1008`, `100A` | the list of files; one file's details; its miniature | no |
 | `101B` | a piece of a file, 1 MiB at most | no |
 | `9050`, `9053`, `9054`, `9055` | opening the gallery of recent cameras: filters, dates, first photo | no |
@@ -16,8 +16,9 @@ standard of the cameras' USB) in Fujifilm's own packets. Little-endian throughou
 | switch | values | what it does |
 |---|---|---|
 | `DF01` | 20, 11, 2 | which gallery is open: the current one, or those of earlier cameras |
+| `DF01`, in PC AUTO SAVE | 3, 5 | the same switch, when the camera has said that it is in that function, and only then |
 | `DF00` | 6 | what earlier cameras expect before their gallery |
-| `DF22`, `DF25`, `DF28` | the value the camera has just given | agrees on a version; any other value is refused |
+| `DF22`, `DF25`, `DF28`; `DF23` in PC AUTO SAVE | the value the camera has just given | agrees on a version; any other value is refused |
 | `D226` | 0, 2 | whether photos come whole or reduced |
 | `D227` | 0, 1 | whether the details give the real length |
 
@@ -45,6 +46,49 @@ and every order the program can build; and one place only in the program writes 
   the card is not the same, nothing is copied until the person says so. Three cuts at the same byte, and it goes on to the next file; the
   same with that one, and it stops.
 - It does not knock again after an answer that makes no sense, when the camera refuses, or when nobody presses OK on it.
+
+## When it is the camera that calls: PC AUTO SAVE
+
+Cameras up to 2022 can join a Wi-Fi network and send their photos, RAF included, to a computer that they know. The camera and the Mac are
+on the same network, which is not the camera's. While the person has asked to wait for a camera, and not otherwise, Fujilink listens in two
+places, each by UDP and TCP: 51541 (a camera that knows this Mac) and 51542 (one that looks for a computer to know).
+
+1. The camera shouts to the network `DISCOVER Fujilink HTTP/1.1` (`DISCOVER *` to know one), with its address and
+   `SERVICE:PCAUTOSAVE/1.0`. A call that gives an address other than its own, that is for another computer or that comes from outside the
+   Mac's own networks is not answered.
+2. Fujilink goes to the camera's port 51540 and says `NOTIFY * HTTP/1.1`, with the camera's address and `IMPORTER: Fujilink`.
+3. The camera comes to the Mac and says `IMPORT /guest` (`REGISTER *` the first time), and is told `HTTP/1.1 200 OK` (the first time, also
+   `FOLDER: guest` and `ServiceName: PCAUTOSAVE/1.0`). A visitor from another address is not heard.
+4. Fujilink opens the conversation of above at the camera's port 55740, with fewer orders: it agrees on version `DF23`, moves
+   `DF01` and `D227`, and asks for the details and the pieces of files 1 to as many as the camera says. No list, no galleries, no miniatures.
+
+These three texts are the only ones that can go out there, and a list written apart from them looks at the bytes before they do
+([AutoSave.swift](../Sources/FujilinkKit/AutoSave.swift)). The camera is the one that keeps the name of the Mac, because the person tells it to,
+and forgets it in the same menu (DELETE REGISTERED DESTINATION PC).
+
+- `DF01`: 3 is the camera's own state, as in the other functions; other people's program for the same function says 5 to cameras that also give a
+  version of the remote control. Fujilink says 3, and 5 only if the camera answers that it does not take 3.
+- `D228` is the camera's account of what it has already sent. Nobody has published what it means, and Fujilink neither reads it nor writes it: the
+  camera offers the same photos again the next time, and those that are on the Mac are not copied.
+
+This has been tried with a simulated camera that calls as described, and not yet with a real one. Other people's program did receive RAF files
+in this way [from an X-T30 II](https://github.com/nyaadesu/fuji-autosave-to-immich).
+
+## By cable, or with the card in the Mac
+
+Nothing of the above is said then. A camera in USB CARD READER mode, or a card, is read through macOS's ImageCaptureCore
+([Connected.swift](../Sources/FujilinkKit/Connected.swift)), with four requests: open (which brings the list), a file's
+miniature, a piece of a file, and close. Fujilink does not mount anything nor go through the card's folders. It opens what macOS takes for a
+card, and what has Fujifilm's USB number (04CB).
+
+- A card's clock is the camera's, without its zone, and to the even second; over Wi-Fi the camera says UTC. So a photo that came one way
+  is known for the same the other way when its name and length are the same and the two moments are apart whole quarters of an hour, up to
+  a day, give or take two seconds. Between two copies that came over Wi-Fi, only the same second will do.
+- Taken out in the middle, Fujilink waits for it as for a camera that leaves the Wi-Fi, with the same three questions when it is back.
+- macOS does not tell of films that it cannot open.
+
+This has been tried with a made-up card that macOS mounts and tells of as any other (`scripts/card_test.sh`), from the terminal, and not yet with a
+camera on its cable.
 
 ## What a real camera said
 

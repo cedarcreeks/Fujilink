@@ -16,7 +16,12 @@ public final class LinkModel: ObservableObject {
         public var item: Item?
         public var thumbnail: NSImage?
         public var already = false
+        /// It has been asked what there is to see of it. Of the files of a card everything else is known from the start.
+        var asked = false
     }
+
+    /// What the photos are being taken from: the Wi-Fi of a camera, something connected to the Mac, or a camera that sends them.
+    public enum Route: Equatable { case wifi, cable(Connected), autoSave }
 
     /// Says so in the window: what is seen is not the person's camera.
     public var simulated = false
@@ -29,6 +34,11 @@ public final class LinkModel: ObservableObject {
     @Published public private(set) var result: [String] = []
     @Published public private(set) var copying = (index: 0, of: 0, name: "", fraction: 0.0)
     @Published public private(set) var mayBeOnCamera = false
+    @Published public private(set) var route = Route.wifi
+    /// On the first page, the steps for a camera that sends its photos are open. (Here because `@State` needs Xcode.)
+    @Published public var explainsSending = false
+    /// The cameras and cards connected to the Mac.
+    @Published public private(set) var connected: [Connected] = []
     @Published public var folder: URL { didSet { if keepsSettings { Self.keep(folder) }; markAlready() } }
 
     /// Tests leave the person's folder as it was.
@@ -44,13 +54,16 @@ public final class LinkModel: ObservableObject {
     /// Mac is on its network: without it there is nowhere to knock.
     public var patience: TimeInterval = 600, firstWait: TimeInterval = 1
     public var onNetwork: () -> Bool = { Network.mayBeOnCamera }
+    /// The conversation with something connected to the Mac, or nil if it is not there.
+    public var openCard: (Connected, SessionLog) -> PhotoSource?
+    private let devices = ConnectedDevices()
     /// With nothing to ask, a word now and then: the camera hangs up on whoever says nothing, and it is how its leaving is noticed.
     public var wordEvery: TimeInterval = 3
     /// How many times it has come back since connecting.
     public private(set) var returns = 0
     private var gaveUp = false
 
-    private var session: CameraSession?
+    private var session: PhotoSource?
     /// The camera's list as it gave it: `rows` leaves out the files that it cannot describe.
     private var list: [UInt32] = []
     /// What was chosen on a card that is no longer as it was: chosen again as the camera tells of it.
@@ -65,6 +78,7 @@ public final class LinkModel: ObservableObject {
 
     public init() {
         folder = Self.kept() ?? URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink")
+        openCard = { [devices] c, log in devices.session(c.id, named: c.name, log: log) }
     }
 
     // The app lives in macOS's sandbox: of the person's folders it only reaches Pictures and the one they choose, and to reach
@@ -112,37 +126,65 @@ public final class LinkModel: ObservableObject {
     public func chooseAll() { if canChooseAll { selection = Set(shown.map(\.id)) } }
 
     public func lookAtNetwork() { let m = Network.mayBeOnCamera; if m != mayBeOnCamera { mayBeOnCamera = m } }
+    /// From now on, `connected` says what there is.
+    public func lookForCards() {
+        devices.onChange = { [weak self] in MainActor.assumeIsolated { self.map { $0.connected = $0.devices.list } } }
+        devices.start()
+    }
 
     /// Runs a piece of the conversation in the camera's thread and comes back with its result.
-    private func ask<T>(_ s: CameraSession, _ body: @escaping (CameraSession) throws -> T) async throws -> T {
+    private func ask<T>(_ s: PhotoSource, _ body: @escaping (PhotoSource) throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { c in queue.async { c.resume(with: Result { try body(s) }) } }
     }
 
     // MARK: Connecting
 
-    public func connect() async {
+    /// A new conversation by the same way as the last one, or nil if there is nobody to have it with now.
+    private func another(_ log: SessionLog, first: Bool = false) -> PhotoSource? {
+        switch route {
+        case .wifi: return first || onNetwork() ? CameraSession(settings: settings, log: log) : nil
+        case let .cable(c): return openCard(c, log)
+        case .autoSave:
+            var s = settings
+            if !first { s.callTimeout = min(s.callTimeout, patience) }
+            return AutoSaveSession(settings: s, log: log)
+        }
+    }
+
+    public func connect(_ way: Route = .wifi) async {
         guard phase == .idle else { return }
+        route = way
         (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
         (places, firstToAsk, onScreen) = ([:], 0, [])
         (returns, gaveUp, list, remembered) = (0, false, [], [])
-        let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
-        (self.log, session, phase) = (log, s, .opening(.connecting))
+        let log = SessionLog(folder: logFolder)
+        self.log = log
+        guard let s = another(log, first: true) else { problem = Tx.say(LinkError.unplugged); return }
+        (session, phase) = (s, .opening(.connecting))
         do {
-            let (name, handles, all) = try await ask(s) { s in
+            let (name, handles, all, first) = try await ask(s) { s in
                 try s.open { step in DispatchQueue.main.async { if case .opening = self.phase { self.phase = .opening(step) } } }
-                return (s.cameraName, s.handles, s.onTheCard)
+                return (s.cameraName, s.handles, s.onTheCard, s.handles.map { Row(id: $0, item: s.known($0)) })
             }
-            (camera, rows, list, phase, onTheCard) = (name, handles.map { Row(id: $0) }, handles, .ready, all)
+            (camera, rows, list, phase, onTheCard) = (name, first, handles, .ready, all)
             number()
+            markAlready()
             filler = Task { await fill(s) }
         } catch { await end(error) }
+    }
+
+    /// Back to the first page, once disconnected.
+    public func forget() {
+        guard phase == .idle else { return }
+        (problem, result, rows, selection) = (nil, [], [], [])
+        number()
     }
 
     private func number() { places = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1.id, $0) }) }
 
     /// While nothing else is asked of the camera: what is on the screen, then the rest, newest first. With nothing left, a word
     /// now and then: the camera hangs up on whoever says nothing.
-    private func fill(_ s: CameraSession) async {
+    private func fill(_ s: PhotoSource) async {
         var quiet = Date(), summed = false
         while !Task.isCancelled, session === s {
             guard phase == .ready else { try? await Task.sleep(for: .milliseconds(50)); continue }
@@ -171,12 +213,12 @@ public final class LinkModel: ObservableObject {
 
     private func next() -> UInt32? {
         // from the top of the screen down
-        if let i = onScreen.compactMap({ places[$0] }).filter({ rows[$0].item == nil }).min() { return rows[i].id }
-        while firstToAsk < rows.count, rows[firstToAsk].item != nil { firstToAsk += 1 }
+        if let i = onScreen.compactMap({ places[$0] }).filter({ !rows[$0].asked }).min() { return rows[i].id }
+        while firstToAsk < rows.count, rows[firstToAsk].asked { firstToAsk += 1 }
         return firstToAsk < rows.count ? rows[firstToAsk].id : nil
     }
 
-    private func glance(_ h: UInt32, _ s: CameraSession) async throws {
+    private func glance(_ h: UInt32, _ s: PhotoSource) async throws {
         let g = try await ask(s) { s -> (item: Item, thumbnail: Data?)? in
             // a file the camera cannot describe is left out; the others go on
             do { return try s.glance(h) } catch let e as LinkError where !e.endsTheConnection { return nil }
@@ -193,6 +235,7 @@ public final class LinkModel: ObservableObject {
             if !hidden.contains(g.item.kind) { selection.insert(h) }
         }
         var r = rows[i]
+        r.asked = true
         (r.item, r.thumbnail, r.already) = (g.item, g.thumbnail.flatMap { Miniature.upright($0, of: g.item) }.map { NSImage(cgImage: $0, size: .zero) }, r.already || Copier(folder: folder).has(g.item))
         rows[i] = r
     }
@@ -227,20 +270,19 @@ public final class LinkModel: ObservableObject {
         let until = Date() + patience
         var wait = firstWait
         while !gaveUp, until.timeIntervalSinceNow > 0 {
-            if onNetwork(), let log {
-                let s = CameraSession(settings: settings, log: log)
+            if let s = log.flatMap({ another($0) }) {
                 session = s
                 do {
                     let old = self.list, known = witnesses()
                     let (name, new, all, same) = try await ask(s) { s in
                         try s.open { step in DispatchQueue.main.async { if case .returning = self.phase { self.phase = .returning(step) } } }
-                        return (s.cameraName, s.handles, s.onTheCard, try Self.recognise(old, known, on: s))
+                        return (s.cameraName, s.handles.map { Row(id: $0, item: s.known($0)) }, s.onTheCard, try Self.recognise(old, known, on: s))
                     }
                     returns += 1
                     onTheCard = all
                     let way = arrange(new, same && name == camera)
                     camera = name
-                    log.write("back: \(way == .changed ? "the card is not as it was" : "the same card"), \(new.count) files, \(old.count) before")
+                    log?.write("back: \(way == .changed ? "the card is not as it was" : "the same card"), \(new.count) files, \(old.count) before")
                     filler = Task { await fill(s) }
                     return way
                 } catch let e as LinkError where e.mayPass && !gaveUp {
@@ -280,7 +322,7 @@ public final class LinkModel: ObservableObject {
 
     /// Whether the card is the one there was, perhaps with more photos: those are the newest, so they come first in the list and
     /// all the others move the same number of places.
-    nonisolated private static func recognise(_ old: [UInt32], _ known: [(place: Int, item: Item)], on s: CameraSession) throws -> Bool {
+    nonisolated private static func recognise(_ old: [UInt32], _ known: [(place: Int, item: Item)], on s: PhotoSource) throws -> Bool {
         let more = s.handles.count - old.count
         guard more >= 0, !known.isEmpty else { return false }
         for (place, item) in known {
@@ -291,17 +333,17 @@ public final class LinkModel: ObservableObject {
 
     /// The rows for the camera's new list, with what was known of each file and what was chosen; if the card is another, from
     /// nothing, and what was chosen is looked for as the camera tells of its files.
-    private func arrange(_ new: [UInt32], _ same: Bool) -> Return {
-        defer { list = new; firstToAsk = 0; onScreen = []; number() }
+    private func arrange(_ new: [Row], _ same: Bool) -> Return {
+        defer { list = new.map(\.id); firstToAsk = 0; onScreen = []; number(); markAlready() }
         guard same else {
             remembered += rows.filter { selection.contains($0.id) }.compactMap(\.item)
-            (rows, selection) = (new.map { Row(id: $0) }, [])
+            (rows, selection) = (new, [])
             return .changed
         }
-        let more = new.count - list.count, now = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1, new[$0 + more]) })
-        rows = new.prefix(more).map { Row(id: $0) } + rows.map { r in
+        let more = new.count - list.count, now = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1, new[$0 + more].id) })
+        rows = new.prefix(more) + rows.map { r in
             var n = Row(id: now[r.id]!)
-            (n.item, n.thumbnail, n.already) = (r.item, r.thumbnail, r.already)
+            (n.item, n.thumbnail, n.already, n.asked) = (r.item, r.thumbnail, r.already, r.asked)
             return n
         }
         selection = Set(selection.compactMap { now[$0] })
@@ -332,7 +374,7 @@ public final class LinkModel: ObservableObject {
             let had = arrived
             do {
                 let (o, _) = try await ask(s) { s -> (Copier.Outcome, Item) in
-                    let it = try s.info(h)
+                    let it = try s.info(h, realSize: true)
                     if let expected, !it.isSame(as: expected) { throw NotThatOne() }
                     DispatchQueue.main.async { item = it; if self.copying.index == k { self.copying.name = it.name } }
                     return (try copier.copy(it, from: s, goesOn: self.patience > 0) { n, size in
@@ -356,7 +398,7 @@ public final class LinkModel: ObservableObject {
                 break
             } catch is NotThatOne {
                 remembered += left.compactMap { places[$0].flatMap { rows[$0].item } }
-                _ = arrange(list, false)
+                _ = arrange(list.map { Row(id: $0, item: s.known($0)) }, false)
                 finish()
                 (problem, phase) = (Tx.t("e.changed"), .ready)
                 return

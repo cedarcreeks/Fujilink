@@ -11,6 +11,12 @@ body:
       label: What happened
       options: [It copies whole photos, It copies them smaller, It connects but there are no photos, It does not connect]
     validations: {required: true}
+  - type: dropdown
+    id: way
+    attributes:
+      label: How
+      options: [The camera's Wi-Fi, The camera on its cable, Its card in the Mac]
+    validations: {required: true}
   - type: checkboxes
     id: kinds
     attributes:

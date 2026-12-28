@@ -23,13 +23,15 @@ public enum Order: Equatable, Sendable {
         case events = 0xD212, objectCount = 0xD222, galleryState = 0xD22B
         case filteredCount = 0xD620, filteredHandles = 0xD621
         case imageVersion = 0xDF21, objectVersion = 0xDF22, remoteVersion = 0xDF24, remoteObjectVersion = 0xDF25
-        case galleryVersion = 0xDF28
+        case galleryVersion = 0xDF28, autoSaveVersion = 0xDF23
     }
 
     /// The switches of the session.
     public enum Switch: Equatable, Sendable {
         /// Which gallery: 20 for cameras that know Fujifilm's current phone app, 11 and 2 for the earlier ones.
         case gallery(Gallery)
+        /// The same switch, for a camera that is in PC AUTO SAVE.
+        case autoSave(AutoSave)
         /// What earlier cameras expect before their gallery: the state they already said they are in.
         case remoteAccess
         /// Repeats to the camera the version it has just given (the camera waits for it); any other value is refused.
@@ -38,7 +40,8 @@ public enum Order: Equatable, Sendable {
         case realSizes(Bool)
     }
     public enum Gallery: UInt16, CaseIterable, Sendable { case current = 20, remote = 11, all = 2 }
-    public enum Version: UInt16, CaseIterable, Sendable { case object = 0xDF22, remoteObject = 0xDF25, gallery = 0xDF28 }
+    public enum Version: UInt16, CaseIterable, Sendable { case object = 0xDF22, remoteObject = 0xDF25, gallery = 0xDF28, autoSave = 0xDF23 }
+    public enum AutoSave: UInt16, CaseIterable, Sendable { case itsState = 3, remote = 5 }
 
     /// The largest piece of a photo asked for at once.
     public static let window: UInt32 = 1 << 20
@@ -94,7 +97,7 @@ public enum Order: Equatable, Sendable {
 extension Order.Switch {
     var property: UInt16 {
         switch self {
-        case .gallery: return 0xDF01
+        case .gallery, .autoSave: return 0xDF01
         case .remoteAccess: return 0xDF00
         case let .agree(v, _): return v.rawValue
         case .wholePhotos: return 0xD226
@@ -104,6 +107,7 @@ extension Order.Switch {
     var value: [UInt8] {
         switch self {
         case let .gallery(g): return Wire.bytes(g.rawValue)
+        case let .autoSave(m): return Wire.bytes(m.rawValue)
         case .remoteAccess: return Wire.bytes(UInt16(6))
         case let .agree(_, v): return v
         case let .wholePhotos(on): return Wire.bytes(UInt16(on ? 2 : 0))
@@ -117,12 +121,18 @@ extension Order.Switch {
 public struct Firewall {
     /// What the camera has said its versions are: the only values that can be sent back.
     private var versions: [UInt16: [UInt8]] = [:]
+    /// The camera has said, in its news, that it is in PC AUTO SAVE. Only then may it hear what belongs there.
+    private var autoSave = false
 
     public init() {}
 
-    public mutating func heard(_ property: UInt16, _ value: [UInt8]) { versions[property] = value }
+    public mutating func heard(_ property: UInt16, _ value: [UInt8]) {
+        versions[property] = value
+        guard property == 0xD212, value.count >= 2 else { return }
+        for k in stride(from: 2, to: value.count - 5, by: 6) where Wire.u16(value, k) == 0xDF00 { autoSave = Wire.u32(value, k + 2) == 3 }
+    }
 
-    private static let readable: Set<UInt32> = [0xD212, 0xD222, 0xD22B, 0xD620, 0xD621, 0xDF21, 0xDF22, 0xDF24, 0xDF25, 0xDF28]
+    private static let readable: Set<UInt32> = [0xD212, 0xD222, 0xD22B, 0xD620, 0xD621, 0xDF21, 0xDF22, 0xDF23, 0xDF24, 0xDF25, 0xDF28]
     private static let switches: [UInt32: Set<UInt16>] = [0xDF00: [6], 0xDF01: [2, 11, 20], 0xD226: [0, 2], 0xD227: [0, 1]]
 
     public func refusal(_ b: [UInt8]) -> String? {
@@ -138,10 +148,11 @@ public struct Firewall {
             guard p.count == 1, rest.count >= 12, Wire.u32(rest, 0) == UInt32(rest.count), Wire.u16(rest, 4) == 2,
                   Wire.u16(rest, 6) == code, Wire.u32(rest, 8) == tid else { return "\(what): without its value" }
             let v = Array(rest[12...])
+            if autoSave, p[0] == 0xDF01 { return [[3, 0], [5, 0]].contains(v) ? nil : "\(what) = \(Wire.hex(v)), in PC AUTO SAVE" }
             if let allowed = Self.switches[p[0]] {
                 return v.count == 2 && allowed.contains(Wire.u16(v, 0)) ? nil : "\(what) = \(Wire.hex(v))"
             }
-            guard [0xDF22, 0xDF25, 0xDF28].contains(p[0]) else { return "\(what): that cannot be set" }
+            guard [0xDF22, 0xDF25, 0xDF28].contains(p[0]) || autoSave && p[0] == 0xDF23 else { return "\(what): that cannot be set" }
             return !v.isEmpty && v.count <= 4 && versions[UInt16(p[0])] == v ? nil : "\(what) = \(Wire.hex(v)): not what the camera said"
         }
         guard rest.isEmpty else { return "\(what): with content" }

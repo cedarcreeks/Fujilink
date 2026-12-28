@@ -161,7 +161,20 @@ public struct Copier {
     /// Every copy keeps, in an attribute of its file, what the camera said of it: that tells two photos apart without guessing,
     /// and knows the one that has been edited since.
     private static let markName = "io.github.cedarcreeks.fujilink"
-    private static func mark(_ item: Item) -> String { "\(item.name) \(item.taken.map { Int($0.timeIntervalSince1970) } ?? 0)" }
+    private static func mark(_ item: Item) -> String { "\(item.name) \(item.taken.map { Int($0.timeIntervalSince1970) } ?? 0) \(item.size ?? 0)\(item.fromCard ? " card" : "")" }
+    /// Two that came over Wi-Fi have the same second or are two photos. With a card, whose zone is not known, the moments are compared
+    /// as those of any other file: name and length are the same already.
+    private static func says(_ mark: String, _ item: Item) -> Bool {
+        let w = mark.split(separator: " ")
+        guard w.count == 3 || w.count == 4 && w[3] == "card", let seconds = Double(w[1]), w[0] == item.name, item.size.map({ w[2] == "\($0)" }) ?? true else { return false }
+        guard let taken = item.taken, seconds != 0 else { return item.taken == nil && seconds == 0 }
+        return item.fromCard || w.count == 4 ? sameTime(Date(timeIntervalSince1970: seconds), taken) : Int(taken.timeIntervalSince1970) == Int(seconds)
+    }
+    /// Whole quarters of an hour, up to a day, are taken for another time zone; and a card keeps only even seconds.
+    static func sameTime(_ a: Date, _ b: Date) -> Bool {
+        let apart = a.timeIntervalSince(b)
+        return abs(apart) < 86_403 && abs(apart - (apart / 900).rounded() * 900) <= 2
+    }
     private static func mark(of u: URL) -> String? {
         var b = [UInt8](repeating: 0, count: 200)
         let n = getxattr(u.path, markName, &b, b.count, 0, 0)
@@ -169,19 +182,18 @@ public struct Copier {
     }
 
     /// Of a file without that mark, which came by another way: whether it was taken when the camera says. A photo is asked for
-    /// the time it has inside, others for their file's. Whole quarters of an hour, up to a day, are taken for another time zone.
+    /// the time it has inside, others for their file's.
     private static func sameMoment(_ u: URL, _ taken: Date) -> Bool {
         let own = FileCheck.taken(u)?.wall ?? (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
-        guard let apart = own?.timeIntervalSince(taken) else { return false }
-        return abs(apart) < 86_401 && abs(apart - (apart / 900).rounded() * 900) < 1
+        return own.map { sameTime($0, taken) } ?? false
     }
 
     /// Where the file goes: its copy if it is already there (same name, length and moment), or the first free name.
     public func place(_ item: Item) -> (url: URL, exists: Bool) {
         look(for: item) { u in
-            if let m = Self.mark(of: u) { return m == Self.mark(item) + " \(item.size ?? 0)" }
+            if let m = Self.mark(of: u) { return Self.says(m, item) }
             let size = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? NSNumber
-            return size?.uint64Value == item.size.map(UInt64.init) && item.taken.map { Self.sameMoment(u, $0) } ?? true
+            return size?.intValue == item.size && item.taken.map { Self.sameMoment(u, $0) } ?? true
         }
     }
 
@@ -191,14 +203,14 @@ public struct Copier {
         if item.size != nil { return place(item).exists }
         guard let taken = item.taken else { return false }
         return look(for: item) { u in
-            guard Self.mark(of: u).map({ $0.hasPrefix(Self.mark(item) + " ") }) ?? Self.sameMoment(u, taken) else { return false }
+            guard Self.mark(of: u).map({ Self.says($0, item) }) ?? Self.sameMoment(u, taken) else { return false }
             guard ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) else { return true }
             return FileCheck.pixels(u).map { max($0.width, $0.height) >= Int(max(item.pixels.width, item.pixels.height)) } ?? false
         }.exists
     }
 
-    public func copy(_ handle: UInt32, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
-        try copy(session.info(handle), from: session, progress: progress)
+    public func copy(_ handle: UInt32, from session: any PhotoSource, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
+        try copy(session.info(handle, realSize: true), from: session, progress: progress)
     }
 
     /// Where a file is while it arrives. Under another name until it is whole: a cut leaves no half photo that looks like a photo.
@@ -209,7 +221,7 @@ public struct Copier {
 
     /// `item`, with its real length: what `CameraSession.info` has just said. With `goesOn`, if the camera leaves in the middle,
     /// what had arrived stays, and the next call with the same file goes on from there; whoever does not call again, `forget`s it.
-    public func copy(_ item: Item, from session: CameraSession, goesOn: Bool = false, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
+    public func copy(_ item: Item, from session: any PhotoSource, goesOn: Bool = false, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
         let (url, exists) = place(item), t0 = Date()
         if exists {
             session.log.write("\(item.name): already in the folder")
@@ -219,7 +231,7 @@ public struct Copier {
         do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch { throw CopyError.disk(error.localizedDescription) }
         if let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
            free > 0, free < Int64(item.size ?? 0) + 50_000_000 { throw CopyError.noRoom(item.name) }
-        let part = Self.part(of: url), mark = Self.mark(item) + " \(item.size ?? 0)"
+        let part = Self.part(of: url), mark = Self.mark(item)
         let again = goesOn && Self.mark(of: part) == mark
         if !again {
             try? FileManager.default.removeItem(at: part)

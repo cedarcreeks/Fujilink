@@ -25,12 +25,16 @@ public enum Tx {
         case LinkError.notACamera: return t("e.notCamera", in: d)
         case LinkError.refusedUs: return t("e.refused", in: d)
         case LinkError.timedOut("OK on the camera"): return t("e.ok", in: d)
+        case LinkError.timedOut("a camera that sends its photos"): return t("e.nobodyCalled", in: d)
+        case LinkError.occupied: return t("e.occupied", in: d)
         case LinkError.timedOut: return t("e.silent", in: d)
         case LinkError.closed: return t("e.closed", in: d)
         case LinkError.garbled: return t("e.garbled", in: d)
         case LinkError.answered: return t("e.no", in: d)
         case LinkError.forbidden: return t("e.forbidden", in: d)
         case LinkError.cancelled: return t("e.cancelled", in: d)
+        case LinkError.unplugged: return t("e.unplugged", in: d)
+        case let LinkError.unreadable(s): return f("e.unreadable", s)
         case let CopyError.damaged(n, _): return f("e.damaged", n)
         case let CopyError.noRoom(n): return f("e.room", n)
         case let CopyError.disk(s): return f("e.disk", s)
@@ -41,6 +45,17 @@ public enum Tx {
     static let en: [String: String] = [
         "title": "Photos from your Fujifilm camera",
         "readOnly": "Fujilink only reads: it cannot delete, change settings or write anything on the camera.",
+        "byCable": "By cable, or with the card in the Mac", "byWifi": "By the camera's Wi-Fi", "open": "Open %@", "back": "Back",
+        "cable.none": "The fastest, and the RAF files come too. Put the card in the Mac, or connect the camera with its cable: in the camera's connection settings, CONNECTION MODE has to be USB CARD READER. A button appears here.",
+        "cable.some": "The fastest, and the RAF files come too. Nothing on the card is changed.",
+        "unplugged.waiting": "The card or the camera is not connected. Connect it again: Fujilink goes on by itself.",
+        "bySending": "RAF by Wi-Fi, with the camera's PC AUTO SAVE",
+        "send.what": "Many cameras do not give their RAF files over their own Wi-Fi, but do send them to a computer that they know. Cameras up to 2022 have this function; later ones do not. The camera and the Mac have to be on the same Wi-Fi network, which is not the camera's.",
+        "send.1": "Here: press Wait for the camera.",
+        "send.2": "Only the first time, on the camera: SET UP, CONNECTION SETTING, PC AUTO SAVE, PC AUTO SAVE SETTING. Choose the network, and then “Fujilink” as the computer.",
+        "send.3": "On the camera: press ▶, then MENU/OK, then PC AUTO SAVE.",
+        "send.wait": "Wait for the camera", "send.waiting": "The camera has gone. On it: ▶, MENU/OK, PC AUTO SAVE. Fujilink goes on by itself.",
+        "s.waitingToBeCalled": "Waiting for the camera to call…", "s.registered": "The camera knows this Mac now. On it: ▶, MENU/OK, PC AUTO SAVE.",
         "step1": "On the camera: press ▶ so that a photo shows, then MENU/OK, then WIRELESS COMMUNICATION (in that menu, not in SET UP).",
         "step2": "On the Mac: in the Wi-Fi menu, choose the network whose name starts with FUJIFILM.",
         "step3": "Here: press Connect. If the camera asks, press OK on it.",
@@ -71,6 +86,10 @@ public enum Tx {
         "e.no": "The camera answered no. Nothing has changed on it. The log says to what.",
         "e.forbidden": "Fujilink stopped an order that is not on its list. Nothing was sent. The log says which.",
         "e.cancelled": "Stopped.",
+        "e.nobodyCalled": "No camera has called. It has to be on the same Wi-Fi network as the Mac, and know it as “Fujilink”.",
+        "e.occupied": "Another program is already waiting for cameras on this Mac, probably Fujifilm's PC AutoSave. Close it and try again.",
+        "e.unplugged": "The card or the camera is no longer connected to the Mac. Connect it again.",
+        "e.unreadable": "macOS could not read the card: %@",
         "e.damaged": "%@ arrived damaged and was discarded. It is still on the camera.",
         "e.cuts": "%@: the camera ended the connection three times at the same point.",
         "e.changed": "The camera is back, but its card is not as it was. What you had chosen is chosen again as it appears in the list: look at it and press Copy.",
@@ -81,6 +100,17 @@ public enum Tx {
     static let es: [String: String] = [
         "title": "Las fotos de tu cámara Fujifilm",
         "readOnly": "Fujilink sólo lee: no puede borrar, cambiar ajustes ni escribir nada en la cámara.",
+        "byCable": "Con el cable, o con la tarjeta en el Mac", "byWifi": "Con el wifi de la cámara", "open": "Abrir %@", "back": "Volver",
+        "cable.none": "Lo más rápido, y llegan también los RAF. Mete la tarjeta en el Mac o conecta la cámara con su cable: en los ajustes de conexión de la cámara, el modo de conexión tiene que ser el de lector de tarjetas USB (USB CARD READER). Aquí aparecerá un botón.",
+        "cable.some": "Lo más rápido, y llegan también los RAF. En la tarjeta no se cambia nada.",
+        "unplugged.waiting": "La tarjeta o la cámara no está conectada. Vuelve a conectarla: Fujilink sigue solo.",
+        "bySending": "RAF por wifi, con el PC AUTO SAVE de la cámara",
+        "send.what": "Muchas cámaras no dan sus RAF por su propio wifi, pero sí los envían a un ordenador que conocen. Tienen esta función las cámaras de hasta 2022; las posteriores, no. La cámara y el Mac tienen que estar en la misma red wifi, que no es la de la cámara.",
+        "send.1": "Aquí: pulsa Esperar a la cámara.",
+        "send.2": "Sólo la primera vez, en la cámara: menú de configuración, AJUSTE DE CONEXIÓN, y en él la función de guardado automático en el PC (PC AUTO SAVE) y su ajuste. Elige la red y, después, «Fujilink» como ordenador.",
+        "send.3": "En la cámara: pulsa ▶, luego MENU/OK y luego PC AUTO SAVE.",
+        "send.wait": "Esperar a la cámara", "send.waiting": "La cámara se ha ido. En ella: ▶, MENU/OK, PC AUTO SAVE. Fujilink sigue solo.",
+        "s.waitingToBeCalled": "Esperando a que llame la cámara…", "s.registered": "La cámara ya conoce este Mac. En ella: ▶, MENU/OK, PC AUTO SAVE.",
         "step1": "En la cámara: pulsa ▶ para que se vea una foto, luego MENU/OK y luego COMUNICACIÓN INALÁMBRICA (en ese menú, no en el de configuración).",
         "step2": "En el Mac: en el menú del wifi, elige la red cuyo nombre empieza por FUJIFILM.",
         "step3": "Aquí: pulsa Conectar. Si la cámara pregunta, pulsa OK en ella.",
@@ -111,6 +141,10 @@ public enum Tx {
         "e.no": "La cámara dijo que no. No ha cambiado nada en ella. El registro dice a qué.",
         "e.forbidden": "Fujilink paró una orden que no está en su lista. No se envió nada. El registro dice cuál.",
         "e.cancelled": "Parado.",
+        "e.nobodyCalled": "No ha llamado ninguna cámara. Tiene que estar en la misma red wifi que el Mac, y conocerlo como «Fujilink».",
+        "e.occupied": "Otro programa ya está esperando a las cámaras en este Mac, seguramente el PC AutoSave de Fujifilm. Ciérralo y vuelve a intentarlo.",
+        "e.unplugged": "La tarjeta o la cámara ya no está conectada al Mac. Vuelve a conectarla.",
+        "e.unreadable": "macOS no pudo leer la tarjeta: %@",
         "e.damaged": "%@ llegó dañada y se descartó. Sigue en la cámara.",
         "e.cuts": "%@: la cámara cerró la conexión tres veces en el mismo punto.",
         "e.changed": "La cámara ha vuelto, pero su tarjeta no está como estaba. Lo que habías elegido se vuelve a elegir según aparece en la lista: míralo y pulsa Copiar.",

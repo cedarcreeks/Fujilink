@@ -2,7 +2,7 @@
 # Builds build/Fujilink.app (release) with the Command Line Tools: the app, its Info.plist and an ad hoc signature.
 #   bash scripts/package.sh            → prints the path of the .app
 # FUJILINK_BINARY=path puts that executable in the app instead of building one, and FUJILINK_APP=path builds the app there.
-# FUJILINK_TEST=folder signs it for its own test: it may also listen (the simulated camera) and write in that folder, and it is
+# FUJILINK_TEST=folder signs it for its own test: it may also write in that folder, and it is
 # another app for macOS, so that it does not touch the settings of the good one. Never for anyone's use.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,13 +42,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-# What macOS lets the app do, whatever happens inside it: go out to the network, write in Pictures, in the folder the person
-# chooses and in its log. Not read anything else, listen, or use the camera, the microphone, the contacts or the location.
+# What macOS lets the app do, whatever happens inside it: go out to the network, be called by a camera, see the cameras and cards connected by USB, write in
+# Pictures, in the folder the person chooses and in its log. Not read anything else, or use the camera, the microphone, the contacts or the location.
 RIGHTS="$(mktemp -t fujilink-rights)"
 trap 'rm -f "$RIGHTS"' EXIT
 cp "$ROOT/scripts/Fujilink.entitlements" "$RIGHTS"
 if [ -n "${FUJILINK_TEST:-}" ]; then
-    /usr/libexec/PlistBuddy -c "Add :com.apple.security.network.server bool true" \
+    /usr/libexec/PlistBuddy \
         -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write array" \
         -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write:0 string $FUJILINK_TEST/" "$RIGHTS" >&2
 fi

@@ -1,5 +1,6 @@
 // The checks that need no camera: `bash scripts/verify.sh` runs them. The Command Line Tools have no XCTest, so this is a
 // plain executable that counts failures and exits non-zero.
+import AVFoundation
 import CoreGraphics
 import Darwin
 import Foundation
@@ -32,11 +33,59 @@ struct Rng {
     mutating func bytes(_ n: Int) -> [UInt8] { (0..<n).map { _ in UInt8(truncatingIfNeeded: next()) } }
 }
 
+/// With `--only returning`, `cable` or `sending`, that part; with `--only core`, all but what goes through the window; without it, everything.
+let only = CommandLine.arguments.firstIndex(of: "--only").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+/// The window's model lives in the main thread, which is this one.
+func inTheWindow(_ body: @escaping @MainActor () async -> Void) {
+    var done = false
+    Task { @MainActor in await body(); done = true }
+    while !done { RunLoop.main.run(until: Date() + 0.01) }
+}
+func finish() -> Never {
+    try? FileManager.default.removeItem(at: tmp)
+    print("checks: \(checks), failures: \(failures)")
+    exit(failures == 0 ? 0 : 1)
+}
+/// A second of film that opens: macOS does not tell of one on a card that does not.
+func realFilm(_ u: URL) {
+    let w = try! AVAssetWriter(outputURL: u, fileType: .mov)
+    let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240])
+    let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 240])
+    w.add(i)
+    w.startWriting()
+    w.startSession(atSourceTime: .zero)
+    for n in 0..<10 {
+        var b: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, a.pixelBufferPool!, &b)
+        while !i.isReadyForMoreMediaData { usleep(1000) }
+        a.append(b!, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10))
+    }
+    i.markAsFinished()
+    let done = DispatchSemaphore(value: 0)
+    w.finishWriting { done.signal() }
+    done.wait()
+}
+
+/// `--write-card FOLDER`: the made-up card's files, with their dates, for a disk image that macOS takes for a card.
+if let i = CommandLine.arguments.firstIndex(of: "--write-card") {
+    let u = URL(fileURLWithPath: CommandLine.arguments[i + 1]).appendingPathComponent("DCIM/100_FUJI")
+    try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    for f in SampleCard.files().values {
+        if f.name.hasSuffix("MOV") { realFilm(u.appendingPathComponent(f.name)) } else { try! Data(f.data).write(to: u.appendingPathComponent(f.name)) }
+        try! FileManager.default.setAttributes([.creationDate: Item.date(f.date)!, .modificationDate: Item.date(f.date)!], ofItemAtPath: u.appendingPathComponent(f.name).path)
+    }
+    exit(0)
+}
+if only == "returning" { inTheWindow(returning); finish() }
+if only == "cable" { inTheWindow(cable); finish() }
+if only == "sending" { sendingCore(); inTheWindow(sending); finish() }
+
 // MARK: - What may go out
 
 /// Everything a camera of this program may ever hear, written here a third time.
 let allowedOrders: Set<UInt16> = [0x1002, 0x1003, 0x1007, 0x1008, 0x100A, 0x1015, 0x1016, 0x101B, 0x9050, 0x9053, 0x9054, 0x9055]
-let allowedSwitches: Set<UInt32> = [0xDF00, 0xDF01, 0xDF22, 0xDF25, 0xDF28, 0xD226, 0xD227]
+let allowedSwitches: Set<UInt32> = [0xDF00, 0xDF01, 0xDF22, 0xDF23, 0xDF25, 0xDF28, 0xD226, 0xD227]
 
 do {
     let wall = Firewall()
@@ -657,12 +706,8 @@ do {
 
 // MARK: - The camera leaves and comes back
 
-do {
-    var done = false
-    Task { @MainActor in await returning(); done = true }
-    // the window's model lives in the main thread, which is this one
-    while !done { RunLoop.main.run(until: Date() + 0.01) }
-}
+sendingCore()
+if only != "core" { inTheWindow(returning); inTheWindow(cable); inTheWindow(sending) }
 
 // MARK: - Words
 
@@ -689,6 +734,4 @@ do {
     d.removePersistentDomain(forName: suite)
 }
 
-try? FileManager.default.removeItem(at: tmp)
-print("checks: \(checks), failures: \(failures)")
-exit(failures == 0 ? 0 : 1)
+finish()

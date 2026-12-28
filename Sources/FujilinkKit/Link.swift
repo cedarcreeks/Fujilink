@@ -14,6 +14,12 @@ public enum LinkError: Error, Equatable, CustomStringConvertible, Sendable {
     /// Fujilink's own firewall: it never left the Mac.
     case forbidden(String)
     case cancelled
+    /// The card, or the camera on its cable, is no longer connected to the Mac.
+    case unplugged
+    /// Another program is waiting for cameras at this port: Fujifilm's own, most likely.
+    case occupied(UInt16)
+    /// macOS could not read the card, and says why.
+    case unreadable(String)
 
     public var description: String {
         switch self {
@@ -26,6 +32,9 @@ public enum LinkError: Error, Equatable, CustomStringConvertible, Sendable {
         case let .answered(c, s): return String(format: "the camera said no: %04X (%@)", c, s)
         case let .forbidden(s): return "Fujilink refused to send this: \(s)"
         case .cancelled: return "cancelled"
+        case .unplugged: return "it is no longer connected to the Mac"
+        case let .occupied(p): return "another program is already waiting for cameras (port \(p))"
+        case let .unreadable(s): return "macOS could not read the card (\(s))"
         }
     }
     /// The connection cannot be used after this.
@@ -39,7 +48,7 @@ public enum LinkError: Error, Equatable, CustomStringConvertible, Sendable {
     /// sense, nor when nobody pressed OK on it.
     public var mayPass: Bool {
         switch self {
-        case .closed, .cannotConnect: return true
+        case .closed, .cannotConnect, .unplugged: return true
         case let .timedOut(s): return s != "OK on the camera"
         default: return false
         }
@@ -344,6 +353,11 @@ public enum Network {
     /// The interface whose network has `host` in it; nil if there is none.
     static func interface(near host: String) -> String? {
         addresses().first { $0.interface.hasPrefix("en") && reaches(host, from: $0.address, mask: $0.mask) }?.interface
+    }
+
+    /// Whether it is on one of the Mac's own networks: a Wi-Fi or a cable, or a network that the Mac shares.
+    static func isNear(_ host: String) -> Bool {
+        addresses().contains { a in ["en", "bridge", "ap", "lo"].contains { a.interface.hasPrefix($0) } && reaches(host, from: a.address, mask: a.mask) }
     }
 
     /// Whether the Mac may be on a camera's network. Some home networks use the same numbers: only the greeting tells.

@@ -15,6 +15,8 @@ public final class SimulatedCamera: @unchecked Sendable {
     public struct Behaviour: Sendable {
         /// The state it says it is in: 6 with the remote menus of current cameras, 2 for old ones.
         public var state: UInt32 = 6
+        /// In PC AUTO SAVE (state 3): what it takes for the mode.
+        public var autoSaveModes: Set<UInt16> = [3]
         /// How many times it says «waiting for OK» first.
         public var waitsForOK = 0
         public var remoteVersion: UInt32? = 0x2_000A
@@ -205,6 +207,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                     + Wire.container(.response, code: r, transaction: t ?? tid))
             }
             if let w = Self.writes[code] { broken("asked to \(w) (\(String(code, radix: 16)))"); say(0x200F); continue }
+            if how.state == 3, ![0x1002, 0x1003, 0x1015, 0x1016, 0x1008, 0x101B].contains(code) { broken("\(String(code, radix: 16)) in PC AUTO SAVE"); say(0x2005); continue }
             guard open || code == 0x1002 else { broken("\(String(code, radix: 16)) without a session"); say(0x2003); continue }
             switch code {
             case 0x1002: open = true; say()
@@ -226,6 +229,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                     say(0x2001, Wire.bytes(UInt32(newest.count)) + (how.listsOldestFirst ? newest.reversed() : newest).flatMap { Wire.bytes($0) })
                 case 0xD22B: say(0x2001, Wire.bytes(UInt32(0)))
                 case 0xDF21, 0xDF22, 0xDF25: say(0x2001, Wire.bytes(UInt32(4)))
+                case 0xDF23: if how.state == 3 { say(0x2001, Wire.bytes(UInt32(1))) } else { broken("reads DF23"); say(0x200A) }
                 case 0xDF24: if let v = how.remoteVersion { say(0x2001, Wire.bytes(v)) } else { say(0x200A) }
                 case 0xDF28: if let v = how.galleryVersion { say(0x2001, Wire.bytes(v)) } else { say(0x200A) }
                 default: broken("reads \(String(p.first ?? 0, radix: 16))"); say(0x200A)
@@ -236,6 +240,10 @@ public final class SimulatedCamera: @unchecked Sendable {
                 let v = value.count == 2 ? Wire.u16(value, 0) : 0xFFFF
                 switch prop {
                 case 0xDF00: if v == 6 { remote = true; say() } else { broken("state \(v)"); say(0x201C) }
+                case 0xDF01 where how.state == 3:
+                    if ![3, 5].contains(v) { broken("mode \(v)") }
+                    if how.autoSaveModes.contains(v) { gallery = v; say() } else { say(0x201C) }
+                case 0xDF23 where how.state == 3: if value != Wire.bytes(UInt32(1)) { broken("version \(Wire.hex(value))") }; say()
                 case 0xDF01:
                     let knows = v == 20 ? how.galleryVersion != nil : v == 11 ? remote : v == 2
                     if ![2, 11, 20].contains(v) { broken("gallery \(v)") }
@@ -281,6 +289,64 @@ public final class SimulatedCamera: @unchecked Sendable {
                 if how.unstable { piece = piece.map { $0 &+ UInt8(truncatingIfNeeded: pieces) } }
                 say(0x2001, piece, tid: how.confusesPiece == pieces ? tid + 100 : nil)
             default: broken("unknown order \(String(code, radix: 16))"); say(0x2005)
+            }
+        }
+    }
+
+    // MARK: It calls
+
+    /// What the camera does to find a computer, in PC AUTO SAVE. Gives what it was told at each door, or nil where nobody answered.
+    struct Call {
+        var ports: Doorbell.Ports, first = "Fujilink", saysItIs = "127.0.0.1", service = "PCAUTOSAVE/1.0", shouts = 3
+        /// Asks for this at the computer's door instead of what it should.
+        var asksFor: String?
+        /// Does not go to the computer's door.
+        var forgets = false
+    }
+    static func call(_ c: Call, register: Bool = false) -> (notified: String?, answered: String?) {
+        func address(_ port: UInt16) -> sockaddr_in {
+            var a = sockaddr_in()
+            (a.sin_family, a.sin_port, a.sin_addr.s_addr) = (sa_family_t(AF_INET), port.bigEndian, inet_addr("127.0.0.1"))
+            return a
+        }
+        let size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        func using<T>(_ a: inout sockaddr_in, _ body: (UnsafeMutablePointer<sockaddr>) -> T) -> T {
+            withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1, body) }
+        }
+        func hear(_ fd: Int32) -> String? {
+            var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0), b = [UInt8](repeating: 0, count: 1024)
+            guard poll(&p, 1, 1500) > 0 else { return nil }
+            let n = Darwin.read(fd, &b, b.count)
+            return n > 0 ? String(bytes: b[..<n], encoding: .utf8) : nil
+        }
+        func say(_ s: String, _ fd: Int32) { _ = Array(s.utf8).withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } }
+        let door = socket(AF_INET, SOCK_STREAM, 0), air = socket(AF_INET, SOCK_DGRAM, 0), port = register ? c.ports.register : c.ports.connect
+        defer { Darwin.close(door); Darwin.close(air) }
+        var one: Int32 = 1, mine = address(c.ports.camera), theirs = address(port)
+        setsockopt(door, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        guard using(&mine, { bind(door, $0, size) }) == 0, listen(door, 2) == 0 else { return (nil, nil) }
+        let shout = Array("DISCOVER \(register ? "*" : c.first) HTTP/1.1\r\nMX:3\r\nHOST:192.168.1.255:\(port)\r\nDSCADDR:\(c.saysItIs)\r\nSERVICE:\(c.service)\r\n".utf8)
+        for _ in 0..<c.shouts { _ = using(&theirs) { sendto(air, shout, shout.count, 0, $0, size) } }
+        var p = pollfd(fd: door, events: Int16(POLLIN), revents: 0)
+        guard poll(&p, 1, 1500) > 0 else { return (nil, nil) }
+        let guest = accept(door, nil, nil), notified = hear(guest)
+        say("HTTP/1.1 200 OK\r\n", guest)
+        Darwin.close(guest)
+        if c.forgets { return (notified, nil) }
+        let there = socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(there) }
+        guard using(&theirs, { connect(there, $0, size) }) == 0 else { return (notified, nil) }
+        say((c.asksFor ?? (register ? "REGISTER * HTTP/1.1" : "IMPORT /guest HTTP/1.1")) + "\r\nHOST:192.168.1.2:\(port)\r\nDSCNAME:FUJIFILM-X-T30 II-1234\r\n"
+            + (register ? "DSCMODEL:X-T30 II" : "DSCPORT:1") + "\r\n", there)
+        return (notified, hear(there))
+    }
+
+    /// Looks for this Mac to know it, and then calls it, until it is answered. For trying PC AUTO SAVE without a camera: `state`
+    /// has to be 3.
+    public func callsThisMac(_ s: CameraSession.Settings) {
+        Thread.detachNewThread { [weak self] in
+            for register in [true, false] {
+                while let self, !self.lock.withLock({ self.down }), Self.call(Call(ports: s.doorbell), register: register).answered == nil { usleep(300_000) }
             }
         }
     }
