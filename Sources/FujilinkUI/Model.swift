@@ -5,7 +5,11 @@ import FujilinkKit
 /// What the window shows and does. The camera's conversation runs in its own thread, one thing at a time.
 @MainActor
 public final class LinkModel: ObservableObject {
-    public enum Phase: Equatable { case idle, opening(CameraSession.Step), ready, copying, closing }
+    public enum Phase: Equatable {
+        case idle, opening(CameraSession.Step), ready, copying, closing
+        /// The camera left by itself and is being waited for: what was chosen, and what was being copied, wait too.
+        case returning(CameraSession.Step)
+    }
     public struct Row: Identifiable, Equatable {
         public let id: UInt32
         /// Nil until the camera has told of it; without its length until it is copied.
@@ -36,7 +40,21 @@ public final class LinkModel: ObservableObject {
     public var logFolder: URL? = SessionLog.defaultFolder
     public private(set) var log: SessionLog?
 
+    /// How long a camera that leaves is waited for (0: not at all), the wait before knocking again, which grows, and whether the
+    /// Mac is on its network: without it there is nowhere to knock.
+    public var patience: TimeInterval = 600, firstWait: TimeInterval = 1
+    public var onNetwork: () -> Bool = { Network.mayBeOnCamera }
+    /// With nothing to ask, a word now and then: the camera hangs up on whoever says nothing, and it is how its leaving is noticed.
+    public var wordEvery: TimeInterval = 3
+    /// How many times it has come back since connecting.
+    public private(set) var returns = 0
+    private var gaveUp = false
+
     private var session: CameraSession?
+    /// The camera's list as it gave it: `rows` leaves out the files that it cannot describe.
+    private var list: [UInt32] = []
+    /// What was chosen on a card that is no longer as it was: chosen again as the camera tells of it.
+    private var remembered: [Item] = []
     private let queue = DispatchQueue(label: "Fujilink.camera", qos: .userInitiated)
     private var filler: Task<Void, Never>?
     /// The place of each file in `rows`, and the first one that may be still to be asked for.
@@ -106,6 +124,7 @@ public final class LinkModel: ObservableObject {
         guard phase == .idle else { return }
         (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
         (places, firstToAsk, onScreen) = ([:], 0, [])
+        (returns, gaveUp, list, remembered) = (0, false, [], [])
         let log = SessionLog(folder: logFolder), s = CameraSession(settings: settings, log: log)
         (self.log, session, phase) = (log, s, .opening(.connecting))
         do {
@@ -113,7 +132,7 @@ public final class LinkModel: ObservableObject {
                 try s.open { step in DispatchQueue.main.async { if case .opening = self.phase { self.phase = .opening(step) } } }
                 return (s.cameraName, s.handles, s.onTheCard)
             }
-            (camera, rows, phase, onTheCard) = (name, handles.map { Row(id: $0) }, .ready, all)
+            (camera, rows, list, phase, onTheCard) = (name, handles.map { Row(id: $0) }, handles, .ready, all)
             number()
             filler = Task { await fill(s) }
         } catch { await end(error) }
@@ -135,15 +154,16 @@ public final class LinkModel: ObservableObject {
                     let kinds = Dictionary(grouping: rows.compactMap(\.item)) { ($0.name as NSString).pathExtension.uppercased() }
                     s.log.write("on the card: " + kinds.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
                         + "; upright: \(rows.filter { [6, 8].contains($0.item?.orientation) }.count)")
-                } else if quiet.timeIntervalSinceNow < -3 {
+                } else if quiet.timeIntervalSinceNow < -wordEvery {
                     try await ask(s) { try $0.stillHere() }
                 } else {
-                    try? await Task.sleep(for: .milliseconds(200))
+                    try? await Task.sleep(for: .seconds(min(0.2, wordEvery)))
                     continue
                 }
                 quiet = Date()
             } catch {
-                if session === s, phase == .ready { await end(error) }
+                // in a task of its own: this one is cancelled on the way
+                if session === s, phase == .ready { Task { await comeBackIdle(after: error) } }
                 return
             }
         }
@@ -168,6 +188,10 @@ public final class LinkModel: ObservableObject {
             firstToAsk = min(firstToAsk, i)
             return number()
         }
+        if let k = remembered.firstIndex(where: g.item.isSame) {
+            remembered.remove(at: k)
+            if !hidden.contains(g.item.kind) { selection.insert(h) }
+        }
         var r = rows[i]
         (r.item, r.thumbnail, r.already) = (g.item, g.thumbnail.flatMap { Miniature.upright($0, of: g.item) }.map { NSImage(cgImage: $0, size: .zero) }, r.already || Copier(folder: folder).has(g.item))
         rows[i] = r
@@ -179,24 +203,141 @@ public final class LinkModel: ObservableObject {
 
     private func markAlready() { for i in rows.indices { rows[i].already = rows[i].item.map(Copier(folder: folder).has) ?? false } }
 
+    // MARK: The camera leaves and comes back
+
+    private enum Return: Equatable {
+        /// It did not come back, or the person did not want to wait: the conversation is over, and has been told.
+        case ended
+        /// It came back, but its card is not as it was.
+        case changed
+        /// It came back with the same card: the number that each file had, and the one it has now.
+        case same([UInt32: UInt32])
+    }
+
+    /// After a cut that nobody asked for. A camera goes to sleep, or the Mac goes back to its own network for a moment: instead of
+    /// making the person begin again, it knocks until the camera answers, and everything is as it was. The caller says what the
+    /// next phase is, unless it has ended.
+    private func comeBack(after error: Error) async -> Return {
+        guard patience > 0, !gaveUp, (error as? LinkError)?.mayPass == true else { await end(error); return .ended }
+        filler?.cancel()
+        phase = .returning(.connecting)
+        if let s = session { _ = try? await ask(s) { $0.close() } }
+        session = nil
+        log?.write("the camera left (\(error)): waiting for it")
+        let until = Date() + patience
+        var wait = firstWait
+        while !gaveUp, until.timeIntervalSinceNow > 0 {
+            if onNetwork(), let log {
+                let s = CameraSession(settings: settings, log: log)
+                session = s
+                do {
+                    let old = self.list, known = witnesses()
+                    let (name, new, all, same) = try await ask(s) { s in
+                        try s.open { step in DispatchQueue.main.async { if case .returning = self.phase { self.phase = .returning(step) } } }
+                        return (s.cameraName, s.handles, s.onTheCard, try Self.recognise(old, known, on: s))
+                    }
+                    returns += 1
+                    onTheCard = all
+                    let way = arrange(new, same && name == camera)
+                    camera = name
+                    log.write("back: \(way == .changed ? "the card is not as it was" : "the same card"), \(new.count) files, \(old.count) before")
+                    filler = Task { await fill(s) }
+                    return way
+                } catch let e as LinkError where e.mayPass && !gaveUp {
+                    _ = try? await ask(s) { $0.close() }
+                    session = nil
+                    phase = .returning(.connecting)
+                } catch {
+                    await end(gaveUp ? LinkError.cancelled : error)
+                    return .ended
+                }
+            }
+            let next = Date() + min(wait, until.timeIntervalSinceNow)
+            wait = min(wait * 2, 10)
+            while !gaveUp, next.timeIntervalSinceNow > 0 { try? await Task.sleep(for: .milliseconds(20)) }
+        }
+        await end(gaveUp ? LinkError.cancelled : error)
+        return .ended
+    }
+
+    /// With nothing being copied.
+    private func comeBackIdle(after error: Error) async {
+        switch await comeBack(after: error) {
+        case .ended: return
+        case .changed where !remembered.isEmpty: problem = Tx.t("e.changed")
+        default: break
+        }
+        phase = .ready
+    }
+
+    /// Some files by which to know the card again: their place in the list, and what was known of them. The newest, the oldest and
+    /// one in the middle, of those the camera had told of.
+    private func witnesses() -> [(place: Int, item: Item)] {
+        let known = list.indices.compactMap { n in places[list[n]].flatMap { rows[$0].item }.map { (place: n, item: $0) } }
+        guard let first = known.first, let last = known.last else { return [] }
+        return [first, known[known.count / 2], last]
+    }
+
+    /// Whether the card is the one there was, perhaps with more photos: those are the newest, so they come first in the list and
+    /// all the others move the same number of places.
+    nonisolated private static func recognise(_ old: [UInt32], _ known: [(place: Int, item: Item)], on s: CameraSession) throws -> Bool {
+        let more = s.handles.count - old.count
+        guard more >= 0, !known.isEmpty else { return false }
+        for (place, item) in known {
+            do { guard try s.info(s.handles[place + more], realSize: false).isSame(as: item) else { return false } } catch let e as LinkError where !e.endsTheConnection { return false }
+        }
+        return true
+    }
+
+    /// The rows for the camera's new list, with what was known of each file and what was chosen; if the card is another, from
+    /// nothing, and what was chosen is looked for as the camera tells of its files.
+    private func arrange(_ new: [UInt32], _ same: Bool) -> Return {
+        defer { list = new; firstToAsk = 0; onScreen = []; number() }
+        guard same else {
+            remembered += rows.filter { selection.contains($0.id) }.compactMap(\.item)
+            (rows, selection) = (new.map { Row(id: $0) }, [])
+            return .changed
+        }
+        let more = new.count - list.count, now = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1, new[$0 + more]) })
+        rows = new.prefix(more).map { Row(id: $0) } + rows.map { r in
+            var n = Row(id: now[r.id]!)
+            (n.item, n.thumbnail, n.already) = (r.item, r.thumbnail, r.already)
+            return n
+        }
+        selection = Set(selection.compactMap { now[$0] })
+        return .same(now)
+    }
+
     // MARK: Copying
 
+    /// A photo that is not the one that was chosen, though it has its number.
+    private struct NotThatOne: Error {}
+
     public func copy(_ handles: [UInt32]) async {
-        guard phase == .ready, let s = session, !handles.isEmpty else { return }
-        (phase, problem, result) = (.copying, nil, [])
+        guard phase == .ready, !handles.isEmpty else { return }
+        (phase, problem, result, returns) = (.copying, nil, [], 0)
         let copier = Copier(folder: folder)
         var copied: [URL] = [], there = 0, reduced = 0, failed: [String] = []
-        for (k, h) in handles.enumerated() {
-            guard let i = places[h] else { continue }
-            copying = (k + 1, handles.count, rows[i].item?.name ?? "", 0)
+        var left = handles, done = 0
+        /// Of the file under way: what the camera says of it, how much has arrived, and how many cuts in a row have brought nothing.
+        var item: Item?, arrived = 0, vain = 0
+        /// Files in a row that the camera has not given a byte of.
+        var given = 0
+        func finish() { report(copied.count, there, reduced, failed) }
+        func next() { left.removeFirst(); done += 1; (item, arrived, vain) = (nil, 0, 0) }
+        while let h = left.first {
+            guard let s = session, let i = places[h] else { next(); continue }
+            let expected = rows[i].item, k = done + 1
+            copying = (k, handles.count, expected?.name ?? "", arrived > 0 ? copying.fraction : 0)
+            let had = arrived
             do {
-                let o = try await ask(s) { s -> Copier.Outcome in
-                    let item = try s.info(h)
-                    DispatchQueue.main.async { if self.copying.index == k + 1 { self.copying.name = item.name } }
-                    return try copier.copy(item, from: s) { done, size in
-                        let f = Double(done) / Double(size)
-                        DispatchQueue.main.async { if self.copying.index == k + 1 { self.copying.fraction = f } }
-                    }
+                let (o, _) = try await ask(s) { s -> (Copier.Outcome, Item) in
+                    let it = try s.info(h)
+                    if let expected, !it.isSame(as: expected) { throw NotThatOne() }
+                    DispatchQueue.main.async { item = it; if self.copying.index == k { self.copying.name = it.name } }
+                    return (try copier.copy(it, from: s, goesOn: self.patience > 0) { n, size in
+                        DispatchQueue.main.async { arrived = max(arrived, n); if self.copying.index == k { self.copying.fraction = Double(n) / Double(size) } }
+                    }, it)
                 }
                 switch o {
                 case let .copied(u, small):
@@ -207,28 +348,64 @@ public final class LinkModel: ObservableObject {
                 }
                 rows[i].already = true
                 selection.remove(h)
+                given = 0
+                next()
             } catch let e as CopyError {
                 failed.append(Tx.say(e))
-                if case .damaged = e { continue }  // the next one may be fine; without room or disk, none will
+                if case .damaged = e { next(); continue }  // the next one may be fine; without room or disk, none will
                 break
+            } catch is NotThatOne {
+                remembered += left.compactMap { places[$0].flatMap { rows[$0].item } }
+                _ = arrange(list, false)
+                finish()
+                (problem, phase) = (Tx.t("e.changed"), .ready)
+                return
             } catch {
-                report(copied.count, there, reduced, failed)
-                return await end(error)
+                // what the camera's thread has said on its way here
+                await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+                vain = arrived > had ? 0 : vain + 1
+                if vain == 3, let it = item {
+                    // three cuts at the same byte: it may be this file. The next one, unless the same happened with the last
+                    copier.forget(it)
+                    given += 1
+                    if given < 2 { failed.append(String(format: Tx.t("e.cuts"), it.name)); next() }
+                }
+                let stuck = given >= 2
+                if stuck { finish(); return await end(error) }
+                let before = left.compactMap { places[$0].flatMap { rows[$0].item } }
+                switch await comeBack(after: error) {
+                case .ended:
+                    if let item { copier.forget(item) }
+                    return finish()
+                case .changed:
+                    if let item { copier.forget(item) }
+                    remembered += before.filter { b in !remembered.contains { $0.isSame(as: b) } }
+                    finish()
+                    (problem, phase) = (Tx.t("e.changed"), .ready)
+                    return
+                case let .same(now):
+                    left = left.compactMap { now[$0] }
+                    phase = .copying
+                }
             }
         }
-        report(copied.count, there, reduced, failed)
+        finish()
         phase = .ready
     }
 
     private func report(_ copied: Int, _ there: Int, _ reduced: Int, _ failed: [String]) {
         result = copied + there > 0 ? [String(format: Tx.t("done"), copied, there)] : []
+        if returns > 0 { result.append(String(format: Tx.t("returned"), returns)) }
         if reduced > 0 { result.append(String(format: Tx.t("reduced"), reduced)) }
         if !failed.isEmpty { result.append(String(format: Tx.t("failed"), failed.count)); result += failed.prefix(3) }
     }
 
     // MARK: Leaving
 
-    public func stop() { session?.stop.raise() }
+    public func stop() {
+        if case .returning = phase { gaveUp = true }
+        session?.stop.raise()
+    }
 
     public func disconnect() async {
         guard phase == .ready else { return }
@@ -247,6 +424,7 @@ public final class LinkModel: ObservableObject {
 
     /// When the app is closed: stops what is under way and says goodbye, for three seconds at most.
     public func closeNow() {
+        gaveUp = true
         guard let s = session else { return }
         s.stop.raise()
         let done = DispatchSemaphore(value: 0)

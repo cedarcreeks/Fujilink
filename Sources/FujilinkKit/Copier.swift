@@ -201,8 +201,15 @@ public struct Copier {
         try copy(session.info(handle), from: session, progress: progress)
     }
 
-    /// `item`, with its real length: what `CameraSession.info` has just said.
-    public func copy(_ item: Item, from session: CameraSession, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
+    /// Where a file is while it arrives. Under another name until it is whole: a cut leaves no half photo that looks like a photo.
+    private static func part(of url: URL) -> URL { url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).fujilink-part") }
+
+    /// Removes what had arrived of a file that will not be gone on with.
+    public func forget(_ item: Item) { try? FileManager.default.removeItem(at: Self.part(of: place(item).url)) }
+
+    /// `item`, with its real length: what `CameraSession.info` has just said. With `goesOn`, if the camera leaves in the middle,
+    /// what had arrived stays, and the next call with the same file goes on from there; whoever does not call again, `forget`s it.
+    public func copy(_ item: Item, from session: CameraSession, goesOn: Bool = false, progress: (Int, Int) -> Void = { _, _ in }) throws -> Outcome {
         let (url, exists) = place(item), t0 = Date()
         if exists {
             session.log.write("\(item.name): already in the folder")
@@ -212,26 +219,43 @@ public struct Copier {
         do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch { throw CopyError.disk(error.localizedDescription) }
         if let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
            free > 0, free < Int64(item.size ?? 0) + 50_000_000 { throw CopyError.noRoom(item.name) }
-        // Under another name until it is whole: a cut leaves no half photo that looks like a photo.
-        let part = dir.appendingPathComponent(".\(url.lastPathComponent).fujilink-part")
-        try? FileManager.default.removeItem(at: part)
-        guard FileManager.default.createFile(atPath: part.path, contents: nil), let f = try? FileHandle(forWritingTo: part) else {
-            throw CopyError.disk(dir.path)
+        let part = Self.part(of: url), mark = Self.mark(item) + " \(item.size ?? 0)"
+        let again = goesOn && Self.mark(of: part) == mark
+        if !again {
+            try? FileManager.default.removeItem(at: part)
+            guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw CopyError.disk(dir.path) }
+            let b = Array(mark.utf8)
+            _ = setxattr(part.path, Self.markName, b, b.count, 0, 0)
         }
+        guard let f = try? FileHandle(forUpdating: part) else { throw CopyError.disk(dir.path) }
         do {
-            try session.read(item, progress: progress) { piece in
-                do { try f.write(contentsOf: piece) } catch { throw CopyError.disk(error.localizedDescription) }
+            var had: (count: Int, tail: [UInt8]) = (0, [])
+            do {
+                had.count = Int(try f.seekToEnd())
+                try f.seek(toOffset: UInt64(max(0, had.count - 511)))
+                had.tail = [UInt8](try f.readToEnd() ?? Data())
+            } catch { throw CopyError.disk(error.localizedDescription) }
+            func receive() throws {
+                try session.read(item, after: had, progress: progress) { piece in
+                    do { try f.write(contentsOf: piece) } catch { throw CopyError.disk(error.localizedDescription) }
+                }
+            }
+            if had.count > 0 { session.log.write("\(item.name): goes on from \(had.count)") }
+            do { try receive() } catch LinkError.garbled where had.count > 0 {
+                // what had arrived does not fit with what comes: from the beginning, once
+                session.log.write("\(item.name): from the beginning")
+                do { try f.truncate(atOffset: 0) } catch { throw CopyError.disk(error.localizedDescription) }
+                had = (0, [])
+                try receive()
             }
             do { try f.synchronize(); try f.close() } catch { throw CopyError.disk(error.localizedDescription) }
             if let why = FileCheck.problem(part, named: item.name) { throw CopyError.damaged(item.name, why) }
             if let d = FileCheck.taken(part)?.moment ?? item.taken { try? FileManager.default.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: part.path) }
-            let mark = Array((Self.mark(item) + " \(item.size ?? 0)").utf8)
-            _ = setxattr(part.path, Self.markName, mark, mark.count, 0, 0)
             // fails instead of replacing if someone has put a file there meanwhile
             guard renamex_np(part.path, url.path, UInt32(RENAME_EXCL)) == 0 else { throw CopyError.disk(String(cString: strerror(errno))) }
         } catch {
             try? f.close()
-            try? FileManager.default.removeItem(at: part)
+            if !(goesOn && (error as? LinkError)?.mayPass == true) { try? FileManager.default.removeItem(at: part) }
             session.log.write("\(item.name): \(error)")
             throw error
         }

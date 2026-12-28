@@ -42,6 +42,9 @@ The camera's numbers go back to 0001 after 9999. When a different photo has a na
 `DSCF0001_2026-12-22.JPG`. To know which photos it already has, Fujilink does not trust the name: it notes on each copy (in an
 attribute of the file, not in the photo) what the camera said of it.
 
+**If the camera leaves in the middle** (it goes to sleep, or the Wi-Fi drops), Fujilink waits for it and goes on by itself: the photo that
+was arriving continues where it was, and what you had chosen is still chosen, even if you have taken more photos meanwhile.
+
 - While the Mac is on the camera's network it has no internet.
 - For full-size photos, **RESIZE IMAGE FOR SMARTPHONE** must be off on the camera. Fujilink warns when a photo arrives smaller.
 - The first time, macOS asks whether Fujilink may find devices on the local network. It needs a yes.

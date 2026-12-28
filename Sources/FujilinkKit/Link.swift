@@ -35,6 +35,15 @@ public enum LinkError: Error, Equatable, CustomStringConvertible, Sendable {
         default: return true
         }
     }
+    /// The camera went away (to sleep, or out of reach), and knocking again later makes sense. Not after an answer that makes no
+    /// sense, nor when nobody pressed OK on it.
+    public var mayPass: Bool {
+        switch self {
+        case .closed, .cannotConnect: return true
+        case let .timedOut(s): return s != "OK on the camera"
+        default: return false
+        }
+    }
 }
 
 /// The command socket. One order at a time; blocks the thread that calls it. The only `write` of the program is here, and

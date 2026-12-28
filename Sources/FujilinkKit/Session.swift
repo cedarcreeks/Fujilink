@@ -17,6 +17,9 @@ public struct Item: Equatable, Sendable, Identifiable {
             && a.orientation == b.orientation
     }
 
+    /// Whether it is the same photo, seen at two moments: its number may have changed and its length be known only once.
+    public func isSame(as o: Item) -> Bool { name == o.name && taken == o.taken && pixels == o.pixels && orientation == o.orientation }
+
     /// By the name, which is what its owner sees: some cameras say that everything is a JPEG.
     public enum Kind: String, CaseIterable, Sendable { case jpeg = "JPEG", heif = "HEIF", raw = "RAF", film }
     public var kind: Kind {
@@ -390,12 +393,15 @@ public final class CameraSession: @unchecked Sendable {
     }
 
     /// Reads a file whole and gives it in order, piece by piece, to `write`. It must end up as long as the camera says.
-    public func read(_ wanted: Item, progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws {
+    /// `had`: the bytes that arrived before a cut, and the last ones of them (511, or all if there are fewer), which have to be the
+    /// same as the camera's: otherwise it is not the same file.
+    public func read(_ wanted: Item, after had: (count: Int, tail: [UInt8]) = (0, []), progress: (Int, Int) -> Void = { _, _ in }, write: (Data) throws -> Void) throws {
         let handle = wanted.handle, item = described == handle && wanted.size != nil ? wanted : try info(handle)
         guard let size = item.size.map(Int.init), size > 0 else { throw LinkError.garbled("\(item.name) has no length") }
-        var done = 0
+        guard had.count <= size, had.tail.count == min(511, had.count) else { throw LinkError.garbled("\(item.name) is shorter than what had arrived") }
+        var done = had.count
         /// The last bytes received, to check the overlap when the camera cuts a piece short.
-        var tail: [UInt8] = []
+        var tail = had.tail
         var short = 0
         while done < size {
             if stop.isSet { throw LinkError.cancelled }

@@ -204,8 +204,28 @@ public enum SelfTest {
         step("stops without leaving anything halfway", m.phase == .idle && m.problem == Tx.t("e.cancelled") && left.isEmpty && cam.politeEnds == 1 && cam.violations.isEmpty,
              ["said": m.problem ?? "", "left": left.map(\.lastPathComponent), "goodbyes": cam.politeEnds, "result": m.result])
         cam.shutDown()
+        // the camera leaves in the middle of a copy: the window says so, waits and goes on by itself
+        how = .init(); (how.hangsUpAfterPieces, how.hangsUpVisits) = (4, 1)
+        cam = camera(how)
+        (m.firstWait, m.patience) = (0.05, 20)
+        var near = true
+        m.onNetwork = { near }
+        await m.connect()
+        _ = await until(10) { m.listed }
+        near = false
+        let going = Task { await m.copy(m.newOnes) }
+        let away = await until(10) { m.phase == .returning(.connecting) }
+        await picture("6b_waiting_for_the_camera")
+        near = true
+        await going.value
+        step("goes on by itself after a cut", away && m.phase == .ready && m.problem == nil && m.newOnes.isEmpty && m.returns == 1, ["result": m.result, "said": m.problem ?? ""])
+        await picture("6c_back")
+        await m.disconnect()
+        cam.shutDown()
+        try? FileManager.default.removeItem(at: copies)
         how = .init(); how.hangsUpAfterPieces = 4
         cam = camera(how)
+        m.patience = 0
         await m.connect()
         _ = await until(10) { m.listed }
         await m.copy(m.newOnes)

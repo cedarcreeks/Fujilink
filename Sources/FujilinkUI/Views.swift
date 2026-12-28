@@ -10,7 +10,7 @@ public struct LinkView: View {
 
     public init(model: LinkModel) { self.model = model }
 
-    private var connected: Bool { [.ready, .copying].contains(model.phase) }
+    private var connected: Bool { if case .returning = model.phase { return true } else { return [.ready, .copying].contains(model.phase) } }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -176,7 +176,10 @@ struct BottomBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(model.result, id: \.self) { Text($0).font(.callout) }
-            if model.phase == .idle, !model.rows.isEmpty, let p = model.problem {
+            if case let .returning(s) = model.phase {
+                Label(Tx.t(s == .waitingForOK ? "s.waitingForOK" : "s.returning"), systemImage: "moon.zzz").font(.callout)
+            }
+            if [.idle, .ready].contains(model.phase), !model.rows.isEmpty, let p = model.problem {
                 Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
             }
             HStack(spacing: 10) {
@@ -189,6 +192,9 @@ struct BottomBar: View {
                 case .copying:
                     ProgressView(value: model.copying.fraction).frame(width: 90)
                     Text(String(format: Tx.t("copying"), model.copying.index, model.copying.of, model.copying.name)).monospacedDigit()
+                    Button(Tx.t("stop")) { model.stop() }
+                case .returning:
+                    ProgressView().controlSize(.small)
                     Button(Tx.t("stop")) { model.stop() }
                 case .ready:
                     if !model.listed {

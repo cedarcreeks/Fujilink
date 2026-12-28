@@ -36,8 +36,15 @@ and every order the program can build; and one place only in the program writes 
 
 - The camera says no, or something not understood: Fujilink stops, says goodbye and writes the bytes in its log. It does not try
   other things, except the other gallery when the camera's versions leave a doubt.
-- The connection breaks: the piece under way is lost and the copy that was half done is removed from the Mac. The camera goes back
-  to waiting.
+- The connection breaks by itself (the camera goes to sleep, or the Mac leaves its network): Fujilink says goodbye if it still can,
+  and knocks again, first after a second and then more and more apart, up to every ten seconds, for ten minutes at most and only
+  while the Mac is on a camera's network. Each time it is a new conversation, with the same orders as the first. When the camera
+  answers, three files that it had told of (the newest, the oldest and one in the middle) say whether the card is the same; with more
+  photos on it, all the others have moved the same number of places. The file that was half done goes on from the byte where it was,
+  after checking that the last 511 bytes are the same, and every file is compared with the one that was chosen before copying it. If
+  the card is not the same, nothing is copied until the person says so. Three cuts at the same byte, and it goes on to the next file; the
+  same with that one, and it stops.
+- It does not knock again after an answer that makes no sense, when the camera refuses, or when nobody presses OK on it.
 
 ## What a real camera said
 

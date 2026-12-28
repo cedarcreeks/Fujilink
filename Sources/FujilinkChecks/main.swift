@@ -655,6 +655,15 @@ do {
     }
 }
 
+// MARK: - The camera leaves and comes back
+
+do {
+    var done = false
+    Task { @MainActor in await returning(); done = true }
+    // the window's model lives in the main thread, which is this one
+    while !done { RunLoop.main.run(until: Date() + 0.01) }
+}
+
 // MARK: - Words
 
 do {

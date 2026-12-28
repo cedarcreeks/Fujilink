@@ -35,8 +35,9 @@ public final class SimulatedCamera: @unchecked Sendable {
         public var cutsPieces = false
         /// Never answers this order.
         public var silentTo: UInt16?
-        /// Hangs up after so many pieces.
+        /// Hangs up after so many pieces; only in the first `hangsUpVisits` conversations, or in all of them (nil).
         public var hangsUpAfterPieces: Int?
+        public var hangsUpVisits: Int?
         /// The file ends here though its length says more.
         public var endsAt: Int?
         /// Answers piece number n with the number of another order.
@@ -68,10 +69,22 @@ public final class SimulatedCamera: @unchecked Sendable {
     private var bad: [String] = []
     private var goodbyes = 0, cleanEnds = 0
     private var down = false, talking = false
+    private var guest: Int32 = -1, received = 0, deafUntil = Date.distantPast
     private var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
 
     public var orders: [(code: UInt16, parameters: [UInt32], value: [UInt8])] { lock.withLock { heardOrders } }
     public var violations: [String] { lock.withLock { bad } }
+    /// How many conversations it has begun.
+    public var visits: Int { lock.withLock { received } }
+    /// Leaves in the middle of whatever it is doing, as when it goes to sleep; for `seconds` it hangs up on whoever knocks.
+    public func leave(for seconds: TimeInterval = 0) {
+        lock.withLock {
+            deafUntil = Date() + seconds
+            if guest >= 0 { shutdown(guest, SHUT_RDWR) }
+        }
+    }
+    /// What is on the card from the next conversation on: more photos, or another card.
+    public func change(_ card: [UInt32: File]) { lock.withLock { files = card } }
     /// Sessions that ended with everything as it was and a goodbye.
     public var politeEnds: Int { lock.withLock { min(goodbyes, cleanEnds) } }
 
@@ -97,8 +110,10 @@ public final class SimulatedCamera: @unchecked Sendable {
                 guard poll(&p, 1, 20) > 0 else { continue }
                 let c = accept(fd, nil, nil)
                 if c < 0 { return }
-                self.lock.withLock { self.talking = true }
+                if self.lock.withLock({ self.deafUntil > Date() }) { Darwin.close(c); continue }
+                self.lock.withLock { (self.talking, self.guest, self.received) = (true, c, self.received + 1) }
                 self.serve(c)
+                self.lock.withLock { self.guest = -1 }
                 Darwin.close(c)
                 self.lock.withLock { self.talking = false }
             }
@@ -149,6 +164,7 @@ public final class SimulatedCamera: @unchecked Sendable {
     ]
 
     private func serve(_ fd: Int32) {
+        let (files, visit) = lock.withLock { (self.files, received) }
         // the greeting
         var busy = how.busyGreetings
         while true {
@@ -254,7 +270,7 @@ public final class SimulatedCamera: @unchecked Sendable {
                 guard p.count == 3, let f = files[p[0]] else { say(0x2009); continue }
                 if primed != p[0] { continue }  // the same as with the miniature
                 pieces += 1
-                if let n = how.hangsUpAfterPieces, pieces > n { return }
+                if let n = how.hangsUpAfterPieces, pieces > n, visit <= how.hangsUpVisits ?? .max { return }
                 var d = served(f, gallery: gallery, whole: whole)
                 if let e = how.endsAt { d = Array(d.prefix(e)) }
                 let from = min(Int(p[1]), d.count)
