@@ -38,7 +38,9 @@ private func asTheCamera(_ photo: [UInt8], little: Bool = true, zone: String? = 
     let long = t.count + 8
     var all: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1, UInt8(long >> 8), UInt8(long & 255)]
     all += Array("Exif".utf8) + [0, 0]
-    return all + t + photo.dropFirst(2)
+    all += t
+    all += photo.dropFirst(2)
+    return all
 }
 
 func locatingCore() {
