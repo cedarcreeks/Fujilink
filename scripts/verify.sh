@@ -29,6 +29,7 @@ printf 'Sources/FujilinkKit/Connected.swift:.request%s\n' CloseSession OpenSessi
 [ "$(cat Sources/FujilinkKit/*.swift Sources/FujilinkUI/*.swift | grep -cE "[.]writeValue[(]")" = 1 ] && [ "$(cat Sources/FujilinkKit/*.swift | grep -cE "radio[.]write[(]")" = 1 ] \
     || { echo "more than one place writes over Bluetooth"; exit 1; }
 python3 scripts/words.py
+python3 scripts/page.py --check
 python3 scripts/clean.py --test
 "$BIN/FujilinkChecks"
 out="$TMPDIR/copies"

@@ -5,6 +5,8 @@
 [![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
 [![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=2f81f7)](https://github.com/cedarcreeks/Fujilink/releases)
 
+[What it is, in one page](https://cedarcreeks.github.io/Fujilink/) · [en español](https://cedarcreeks.github.io/Fujilink/es/)
+
 Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi: what XApp does on a phone. And, from 0.3, also
 with the camera on its cable or the card in the Mac, RAF files included.
 

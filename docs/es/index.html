@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fujilink: las fotos de tu Fujifilm en el Mac, por wifi</title>
+<meta name="description" content="App gratuita para Mac que copia las fotos de una cámara Fujifilm X o GFX por el wifi de la propia cámara. Sólo lee: no puede borrar ni cambiar nada en la cámara.">
+<meta property="og:title" content="Fujilink: las fotos de tu Fujifilm en el Mac, por wifi"><meta property="og:description" content="App gratuita para Mac que copia las fotos de una cámara Fujifilm X o GFX por el wifi de la propia cámara. Sólo lee: no puede borrar ni cambiar nada en la cámara.">
+<meta property="og:type" content="website"><meta property="og:image" content="https://cedarcreeks.github.io/Fujilink/img/window.png">
+<link rel="alternate" hreflang="en" href="https://cedarcreeks.github.io/Fujilink/"><link rel="alternate" hreflang="es" href="https://cedarcreeks.github.io/Fujilink/es/">
+<link rel="icon" href="../img/icon.png">
+<style>
+:root{--clay:#8d4f2c;--clay-ink:#7a4021;--ink:#221d1a;--soft:#6a5e56;--paper:#fbf7f0;--card:#f2eadd;--line:#e2d6c4;--on-clay:#fff8ee}
+@media(prefers-color-scheme:dark){:root{--clay:#b8693d;--clay-ink:#e39b6e;--ink:#f3ebe0;--soft:#b9aa9c;--paper:#1b1715;--card:#26201c;--line:#3a312b;--on-clay:#1b1210}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;line-height:1.15;text-wrap:balance;margin:0}
+h1{font-size:clamp(2rem,5.4vw,3.3rem);letter-spacing:-.02em;max-width:17em}
+h2{font-size:1.6rem}h3{font-size:1.1rem}
+p{margin:.5rem 0 0;max-width:62ch}
+a{color:var(--clay-ink)}a:focus-visible,.get:focus-visible{outline:3px solid var(--clay);outline-offset:3px}
+nav{display:flex;align-items:center;gap:12px;padding:20px 0}nav img{width:44px;height:44px}nav b{font-size:1.15rem;margin-right:auto}
+header{padding:32px 0 40px}.lead{font-size:1.2rem;color:var(--soft);margin-top:18px}
+.get{display:inline-block;margin-top:26px;padding:13px 26px;border-radius:12px;background:var(--clay);color:var(--on-clay);font-weight:600;text-decoration:none}
+.need{font-size:.92rem;color:var(--soft)}
+.shot{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:14px;background:#fff}
+section{padding:52px 0 0}
+.steps{list-style:none;counter-reset:s;margin:24px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:28px}
+.steps li{counter-increment:s;border-top:3px solid var(--clay);padding-top:14px}
+.steps h3::before{content:counter(s) ". "}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:36px}
+.panel{background:var(--card);border-radius:16px;padding:28px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;margin-top:18px;min-width:520px}
+th,td{text-align:left;padding:10px 26px 10px 0;border-bottom:1px solid var(--line)}th{font-size:.9rem;color:var(--soft);font-weight:600}
+ol.plain,ul.plain{padding-left:1.3em;margin:.7rem 0 0}.plain li{margin:.35rem 0}
+footer{margin-top:64px;border-top:1px solid var(--line);padding:24px 0 48px;color:var(--soft);font-size:.92rem}
+</style>
+</head>
+<body><div class="wrap">
+<nav><img src="../img/icon.png" alt=""><b>Fujilink</b><a href="../" hreflang="en">English</a><a href="https://github.com/cedarcreeks/Fujilink">GitHub</a></nav>
+<header>
+<h1>Las fotos de tu Fujifilm en el Mac, sin pasar por el móvil</h1>
+<p class="lead">Fujilink usa el wifi de la propia cámara, te enseña lo que hay en la tarjeta y copia lo que elijas, a tamaño completo. Es gratis y de código abierto.</p>
+<a class="get" href="https://github.com/cedarcreeks/Fujilink/releases/latest/download/Fujilink.dmg">Descargar para Mac</a>
+<p class="need">macOS 13 o posterior, Apple Silicon o Intel. Menos de 1 MB.</p>
+</header>
+<main>
+<img class="shot" src="../img/window.png" width="1440" height="876" alt="La ventana de Fujilink: las fotos de la tarjeta en filas, cinco elegidas, y los botones para copiar">
+<section><h2>Cómo se usa</h2><ol class="steps"><li><h3>En la cámara</h3><p>Con una foto en la pantalla, pulsa MENU/OK y elige la <b>comunicación inalámbrica</b> (WIRELESS COMMUNICATION).</p></li><li><h3>En el Mac</h3><p>En el menú de wifi, elige la red que empieza por <b>FUJIFILM</b>.</p></li><li><h3>En Fujilink</h3><p>Pulsa <b>Conectar</b>, y OK en la cámara si lo pide. Las fotos más nuevas salen primero; <b>Copiar lo nuevo</b> trae lo que aún no está en el Mac.</p></li></ol></section>
+<section class="three">
+<div><h2>Sólo lee</h2><p>Fujilink no puede borrar, cambiar nombres ni formatear, ni tocar un ajuste, una receta o el reloj. Lo que puede decirle a la cámara es una lista corta y cerrada, y una segunda lista revisa cada mensaje antes de que salga.</p><p><a href="https://github.com/cedarcreeks/Fujilink/blob/main/SECURITY.md">Cómo se garantiza (en inglés)</a></p></div>
+<div><h2>Nada sale de tu Mac</h2><p>Sin cuenta, sin internet y sin estadísticas. Funciona dentro del recinto de seguridad de macOS y sólo escribe en la carpeta que elijas.</p></div>
+<div><h2>Ficheros enteros</h2><p>Los JPEG y los vídeos llegan como están en la tarjeta y se comprueban antes de darles nombre. Unos 2,7 MB por segundo con una X-T30 II, que es lo que da su wifi.</p></div>
+</section>
+<section><div class="panel"><h2>La primera vez que la abras</h2><p>macOS dirá que no ha podido comprobar Fujilink. Es porque registrar una app en Apple cuesta 99 dólares al año, y ésta es gratis. Para abrirla:</p><ol class="plain"><li>Pulsa <b>Aceptar</b> en ese mensaje.</li><li>Abre <b>Ajustes del Sistema → Privacidad y seguridad</b> y baja hasta la línea que habla de Fujilink.</li><li>Pulsa <b>Abrir igualmente</b>. Sólo pasa una vez.</li></ol></div></section>
+<section><h2>Cámaras probadas</h2>
+<div class="scroll"><table><thead><tr><th scope="col">Cámara</th><th scope="col">JPEG</th><th scope="col">RAF por wifi</th><th scope="col">Vídeo</th></tr></thead><tbody><tr><td>X-T30 II</td><td>Sí, entero</td><td>No, la cámara se niega</td><td>Sí, entero</td></tr></tbody></table></div>
+<p>De momento una, la del autor. Otras con comunicación inalámbrica en el menú de reproducción hablan el mismo idioma y deberían funcionar. La X100VI, la X-T30 III y otras recientes esconden su wifi, y Fujilink aún no llega a ellas.</p><p><a href="https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml">¿Has probado la tuya? Cuenta cómo ha ido</a></p></section>
+<section><h2>En la próxima versión, ahora en pruebas</h2><ul class="plain"><li>Copiar por cable o desde la tarjeta, con los RAF</li><li>Los RAF por wifi con las cámaras que tienen PC AUTO SAVE</li><li>Las cámaras recientes que se emparejan por Bluetooth</li><li>Seguir sola cuando la cámara se duerme</li><li>Añadir a cada foto el lugar donde la hiciste, desde un recorrido GPS</li></ul></section>
+</main>
+<footer><p>Hecha por cedarcreeks con ayuda de una IA, con licencia MIT. FUJIFILM Corporation no hace, avala ni mantiene Fujilink. Las fotos de la imagen son dibujos.</p><p><a href="https://github.com/cedarcreeks/Fujilink">Código</a> · <a href="https://github.com/cedarcreeks/Fujilink/issues">Problemas y preguntas</a></p></footer>
+</div></body></html>
