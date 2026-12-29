@@ -92,6 +92,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--film"), let f = CommandLine.a
     inTheWindow { await film(URL(fileURLWithPath: f), spanish: CommandLine.arguments.contains("es")) }
     finish()
 }
+if let i = CommandLine.arguments.firstIndex(of: "--picture"), let f = CommandLine.arguments.dropFirst(i + 1).first {
+    inTheWindow { await picture(URL(fileURLWithPath: f), spanish: CommandLine.arguments.contains("es")) }
+    finish()
+}
 if only == "returning" { inTheWindow(returning); finish() }
 if only == "cable" { inTheWindow(cable); finish() }
 if only == "places" { locatingCore(); inTheWindow(locating); finish() }

@@ -5,51 +5,59 @@ OUT = pathlib.Path(__file__).resolve().parent.parent / "docs"
 DMG = "https://github.com/cedarcreeks/Fujilink/releases/latest/download/Fujilink.dmg"
 REPO = "https://github.com/cedarcreeks/Fujilink"
 T = {
-"en": dict(lang="en", other="es/", other_name="Español", root="",
-  title="Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi",
-  description="A free Mac app that copies photos from a Fujifilm X or GFX camera over the camera's own Wi-Fi. It only reads: it cannot delete or change anything on the camera.",
+"en": dict(lang="en", other="es/", other_name="Español", root="", pic="window.png", film="film_en.mp4",
+  title="Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi or cable",
+  description="A free Mac app that copies photos from a Fujifilm X or GFX camera: over the camera's own Wi-Fi, by cable, or from its card. It only reads: it cannot delete or change your photos or settings.",
   h1="Your Fujifilm's photos, on your Mac, without the phone in between",
-  lead="Fujilink uses the camera's own Wi-Fi, shows you what is on the card and copies what you choose, at full size. It is free and open source.",
-  get="Download for Mac", need="macOS 13 or later, Apple Silicon or Intel. Less than 1 MB.",
-  alt="Fujilink's window: the photos on the card in rows, five of them chosen, and the buttons Copy new and Copy 5",
+  lead="Fujilink uses the camera's own Wi-Fi, shows you what is on the card and copies what you choose, at full size. By cable or with the card in the Mac, RAF files too. It is free and open source.",
+  get="Download for Mac", need="macOS 13 or later, Apple Silicon or Intel. Less than 2 MB.",
+  alt="Twenty seconds of Fujilink: it connects to the camera, five photos are chosen and it copies them",
   how="How it goes", steps=[
     ("On the camera", "With a photo on the screen, press MENU/OK and choose <b>WIRELESS COMMUNICATION</b>."),
     ("On the Mac", "In the Wi-Fi menu, choose the network that starts with <b>FUJIFILM</b>."),
     ("In Fujilink", "Press <b>Connect</b>, and OK on the camera if it asks. The newest photos come first; <b>Copy new</b> brings what is not on the Mac yet.")],
-  safe="It only reads", safe_p="Fujilink cannot delete, rename or format, nor change a setting, a recipe or the clock. What it can say to the camera is a short closed list, and a second list checks every message before it leaves.",
+  more_h="And also", more=[
+    ("By cable, or from the card", "With the camera in <b>USB CARD READER</b>, or its card in the Mac, a button with its name appears. It is the fastest way, and the RAF files come too."),
+    ("If the camera falls asleep", "The copy waits, and goes on by itself where it was, even in the middle of a photo. What you had chosen is still chosen."),
+    ("Where you took them", "With a GPX track from your phone or watch, <b>Add places…</b> gives each copied photo the place where you took it. The camera is not touched.")],
+  safe="It only reads", safe_p="Fujilink cannot delete, rename or format, nor change a setting, a recipe or the clock. What it can say to the camera is a short closed list, and a second list checks every message before it leaves. The one thing it can leave on a camera is its name among the paired devices, if you ask it to pair by Bluetooth.",
   safe_a="How that is guaranteed",
-  priv="Nothing leaves your Mac", priv_p="No account, no internet, no statistics. It runs inside macOS's sandbox and only writes in the folder you choose.",
+  priv="Nothing leaves your Mac", priv_p="No account, no internet, no statistics. It runs inside macOS's sandbox and only writes in Pictures, in the folder you choose and in its log.",
   fast="Whole files", fast_p="JPEG and films arrive as they are on the card and are checked before they get their name. Around 2.7 MB per second with an X-T30 II, which is as fast as its Wi-Fi goes.",
   open_h="The first time you open it", open_p="macOS will say that it could not check Fujilink. That is because registering an app with Apple costs 99 dollars a year, and this one is free. To open it:",
   open_s=["Click <b>Done</b> in that message.", "Open <b>System Settings → Privacy &amp; Security</b> and scroll down to the line about Fujilink.", "Click <b>Open Anyway</b>. It only happens once."],
-  cams="Cameras tried", head=["Camera", "JPEG", "RAF by Wi-Fi", "Film"], row=["X-T30 II", "Yes, whole", "No, the camera refuses", "Yes, whole"],
-  cams_p="Only one so far, the author's. Others with WIRELESS COMMUNICATION in the playback menu speak the same language and should work. The X100VI, X-T30 III and other recent ones hide their Wi-Fi, and Fujilink cannot reach them yet.",
+  cams="Cameras tried", head=["Camera", "JPEG by Wi-Fi", "RAF by Wi-Fi", "By cable or card"], row=["X-T30 II", "Yes, whole", "No, the camera refuses", "Yes, RAF too"],
+  cams_p="Only one so far, the author's. Others with WIRELESS COMMUNICATION in the playback menu speak the same language and should work. The X100VI, X-T30 III and other recent ones hide their Wi-Fi until something pairs with them; Fujilink knows how, but nobody has tried it on a real one.",
   tell="Did you try yours? Say how it went",
-  next_h="In the next version, being tested now", next_l=["Copying by cable or from the card, with RAF files", "RAF files by Wi-Fi with the cameras that have PC AUTO SAVE", "Recent cameras that pair by Bluetooth", "Going on by itself when the camera falls asleep", "Adding to each photo the place where you took it, from a GPS track"],
-  foot="Made by cedarcreeks with the help of an AI, under the MIT licence. Fujilink is not made, endorsed or supported by FUJIFILM Corporation. The photos in the picture are drawings.",
+  next_h="Written, and waiting for someone with the camera", next_l=["Recent cameras that pair by Bluetooth (X100VI, X-T30 III and others)", "RAF files by Wi-Fi with the cameras that have PC AUTO SAVE, on the same network as the Mac"],
+  foot="Made by cedarcreeks with the help of an AI, under the MIT licence. Fujilink is not made, endorsed or supported by FUJIFILM Corporation. The photos in the film are drawings.",
   code="Code", issues="Problems and questions"),
-"es": dict(lang="es", other="../", other_name="English", root="../",
-  title="Fujilink: las fotos de tu Fujifilm en el Mac, por wifi",
-  description="App gratuita para Mac que copia las fotos de una cámara Fujifilm X o GFX por el wifi de la propia cámara. Sólo lee: no puede borrar ni cambiar nada en la cámara.",
+"es": dict(lang="es", other="../", other_name="English", root="../", pic="window_es.png", film="film_es.mp4",
+  title="Fujilink: las fotos de tu Fujifilm en el Mac, por wifi o por cable",
+  description="App gratuita para Mac que copia las fotos de una cámara Fujifilm X o GFX: por el wifi de la propia cámara, por cable o desde la tarjeta. Sólo lee: no puede borrar ni cambiar tus fotos ni tus ajustes.",
   h1="Las fotos de tu Fujifilm en el Mac, sin pasar por el móvil",
-  lead="Fujilink usa el wifi de la propia cámara, te enseña lo que hay en la tarjeta y copia lo que elijas, a tamaño completo. Es gratis y de código abierto.",
-  get="Descargar para Mac", need="macOS 13 o posterior, Apple Silicon o Intel. Menos de 1 MB.",
-  alt="La ventana de Fujilink: las fotos de la tarjeta en filas, cinco elegidas, y los botones para copiar",
+  lead="Fujilink usa el wifi de la propia cámara, te enseña lo que hay en la tarjeta y copia lo que elijas, a tamaño completo. Por cable o con la tarjeta en el Mac, también los RAF. Es gratis y de código abierto.",
+  get="Descargar para Mac", need="macOS 13 o posterior, Apple Silicon o Intel. Menos de 2 MB.",
+  alt="Veinte segundos de Fujilink: se conecta a la cámara, se eligen cinco fotos y las copia",
   how="Cómo se usa", steps=[
     ("En la cámara", "Con una foto en la pantalla, pulsa MENU/OK y elige la <b>comunicación inalámbrica</b> (WIRELESS COMMUNICATION)."),
     ("En el Mac", "En el menú de wifi, elige la red que empieza por <b>FUJIFILM</b>."),
     ("En Fujilink", "Pulsa <b>Conectar</b>, y OK en la cámara si lo pide. Las fotos más nuevas salen primero; <b>Copiar lo nuevo</b> trae lo que aún no está en el Mac.")],
-  safe="Sólo lee", safe_p="Fujilink no puede borrar, cambiar nombres ni formatear, ni tocar un ajuste, una receta o el reloj. Lo que puede decirle a la cámara es una lista corta y cerrada, y una segunda lista revisa cada mensaje antes de que salga.",
+  more_h="Y además", more=[
+    ("Por cable, o desde la tarjeta", "Con la cámara en <b>USB CARD READER</b>, o su tarjeta en el Mac, aparece un botón con su nombre. Es lo más rápido, y también vienen los RAF."),
+    ("Si la cámara se duerme", "La copia espera y sigue sola por donde iba, aunque fuera a mitad de una foto. Lo que habías elegido sigue elegido."),
+    ("Dónde las hiciste", "Con el recorrido GPX del móvil o del reloj, <b>Añadir lugares…</b> pone a cada foto copiada el sitio donde la hiciste. La cámara no se toca.")],
+  safe="Sólo lee", safe_p="Fujilink no puede borrar, cambiar nombres ni formatear, ni tocar un ajuste, una receta o el reloj. Lo que puede decirle a la cámara es una lista corta y cerrada, y una segunda lista revisa cada mensaje antes de que salga. Lo único que puede dejar en una cámara es su nombre entre los aparatos emparejados, si le pides que se empareje por Bluetooth.",
   safe_a="Cómo se garantiza (en inglés)",
-  priv="Nada sale de tu Mac", priv_p="Sin cuenta, sin internet y sin estadísticas. Funciona dentro del recinto de seguridad de macOS y sólo escribe en la carpeta que elijas.",
+  priv="Nada sale de tu Mac", priv_p="Sin cuenta, sin internet y sin estadísticas. Funciona dentro del recinto de seguridad de macOS y sólo escribe en Imágenes, en la carpeta que elijas y en su registro.",
   fast="Ficheros enteros", fast_p="Los JPEG y los vídeos llegan como están en la tarjeta y se comprueban antes de darles nombre. Unos 2,7 MB por segundo con una X-T30 II, que es lo que da su wifi.",
   open_h="La primera vez que la abras", open_p="macOS dirá que no ha podido comprobar Fujilink. Es porque registrar una app en Apple cuesta 99 dólares al año, y ésta es gratis. Para abrirla:",
   open_s=["Pulsa <b>Aceptar</b> en ese mensaje.", "Abre <b>Ajustes del Sistema → Privacidad y seguridad</b> y baja hasta la línea que habla de Fujilink.", "Pulsa <b>Abrir igualmente</b>. Sólo pasa una vez."],
-  cams="Cámaras probadas", head=["Cámara", "JPEG", "RAF por wifi", "Vídeo"], row=["X-T30 II", "Sí, entero", "No, la cámara se niega", "Sí, entero"],
-  cams_p="De momento una, la del autor. Otras con comunicación inalámbrica en el menú de reproducción hablan el mismo idioma y deberían funcionar. La X100VI, la X-T30 III y otras recientes esconden su wifi, y Fujilink aún no llega a ellas.",
+  cams="Cámaras probadas", head=["Cámara", "JPEG por wifi", "RAF por wifi", "Por cable o tarjeta"], row=["X-T30 II", "Sí, entero", "No, la cámara se niega", "Sí, también RAF"],
+  cams_p="De momento una, la del autor. Otras con comunicación inalámbrica en el menú de reproducción hablan el mismo idioma y deberían funcionar. La X100VI, la X-T30 III y otras recientes esconden su wifi hasta que algo se empareja con ellas; Fujilink sabe hacerlo, pero nadie lo ha probado con una de verdad.",
   tell="¿Has probado la tuya? Cuenta cómo ha ido",
-  next_h="En la próxima versión, ahora en pruebas", next_l=["Copiar por cable o desde la tarjeta, con los RAF", "Los RAF por wifi con las cámaras que tienen PC AUTO SAVE", "Las cámaras recientes que se emparejan por Bluetooth", "Seguir sola cuando la cámara se duerme", "Añadir a cada foto el lugar donde la hiciste, desde un recorrido GPS"],
-  foot="Hecha por cedarcreeks con ayuda de una IA, con licencia MIT. FUJIFILM Corporation no hace, avala ni mantiene Fujilink. Las fotos de la imagen son dibujos.",
+  next_h="Escrito, y a la espera de alguien con la cámara", next_l=["Las cámaras recientes que se emparejan por Bluetooth (X100VI, X-T30 III y otras)", "Los RAF por wifi con las cámaras que tienen PC AUTO SAVE, en la misma red que el Mac"],
+  foot="Hecha por cedarcreeks con ayuda de una IA, con licencia MIT. FUJIFILM Corporation no hace, avala ni mantiene Fujilink. Las fotos del vídeo son dibujos.",
   code="Código", issues="Problemas y preguntas"),
 }
 CSS = """
@@ -73,6 +81,7 @@ section{padding:52px 0 0}
 .steps li{counter-increment:s;border-top:3px solid var(--clay);padding-top:14px}
 .steps h3::before{content:counter(s) ". "}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:36px}
+h2+.three{margin-top:20px}
 .panel{background:var(--card);border-radius:16px;padding:28px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;margin-top:18px;min-width:520px}
 th,td{text-align:left;padding:10px 26px 10px 0;border-bottom:1px solid var(--line)}th{font-size:.9rem;color:var(--soft);font-weight:600}
@@ -82,6 +91,7 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:24px 0 48px;colo
 def page(t):
     r = t["root"]
     steps = "".join(f"<li><h3>{a}</h3><p>{b}</p></li>" for a, b in t["steps"])
+    more = "".join(f"<div><h3>{a}</h3><p>{b}</p></div>" for a, b in t["more"])
     li = lambda xs: "".join(f"<li>{x}</li>" for x in xs)
     return f"""<!DOCTYPE html>
 <html lang="{t['lang']}">
@@ -91,7 +101,7 @@ def page(t):
 <title>{t['title']}</title>
 <meta name="description" content="{t['description']}">
 <meta property="og:title" content="{t['title']}"><meta property="og:description" content="{t['description']}">
-<meta property="og:type" content="website"><meta property="og:image" content="https://cedarcreeks.github.io/Fujilink/img/window.png">
+<meta property="og:type" content="website"><meta property="og:image" content="https://cedarcreeks.github.io/Fujilink/img/{t['pic']}">
 <link rel="alternate" hreflang="en" href="https://cedarcreeks.github.io/Fujilink/"><link rel="alternate" hreflang="es" href="https://cedarcreeks.github.io/Fujilink/es/">
 <link rel="icon" href="{r}img/icon.png">
 <style>{CSS}</style>
@@ -105,8 +115,9 @@ def page(t):
 <p class="need">{t['need']}</p>
 </header>
 <main>
-<img class="shot" src="{r}img/window.png" width="1440" height="876" alt="{t['alt']}">
+<video class="shot" controls muted playsinline preload="none" width="1280" height="800" poster="{r}img/{t['pic']}" src="{r}img/{t['film']}" aria-label="{t['alt']}"></video>
 <section><h2>{t['how']}</h2><ol class="steps">{steps}</ol></section>
+<section><h2>{t['more_h']}</h2><div class="three">{more}</div></section>
 <section class="three">
 <div><h2>{t['safe']}</h2><p>{t['safe_p']}</p><p><a href="{REPO}/blob/main/SECURITY.md">{t['safe_a']}</a></p></div>
 <div><h2>{t['priv']}</h2><p>{t['priv_p']}</p></div>
@@ -122,11 +133,11 @@ def page(t):
 </div></body></html>
 """
 PAGES = {OUT / "index.html": page(T["en"]), OUT / "es/index.html": page(T["es"])}
-assert T["en"].keys() == T["es"].keys() and all(len(T["en"][k]) == len(T["es"][k]) for k in ("steps", "next_l", "open_s", "head", "row"))
+assert T["en"].keys() == T["es"].keys() and all(len(T["en"][k]) == len(T["es"][k]) for k in ("steps", "more", "next_l", "open_s", "head", "row"))
 if sys.argv[1:] == ["--check"]:
     bad = [f"{f.relative_to(OUT.parent)}: not what scripts/page.py makes" for f, s in PAGES.items() if not f.is_file() or f.read_text() != s]
     for f, s in PAGES.items():
-        here = [x for x in re.findall(r'(?:href|src)="([^"]+)"', s) if not x.startswith("https://")]
+        here = [x for x in re.findall(r'(?:href|src|poster)="([^"]+)"', s) if not x.startswith("https://")]
         bad += [f"{f.relative_to(OUT.parent)}: there is no {x}" for x in here if not (f.parent / x / ("index.html" if x.endswith("/") else "")).is_file()]
     print("\n".join(bad) or f"page: {len(PAGES)} languages")
     sys.exit(bool(bad))

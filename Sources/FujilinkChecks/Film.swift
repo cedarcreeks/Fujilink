@@ -142,4 +142,40 @@ func film(_ out: URL, spanish: Bool) async {
     cam.shutDown()
     try? FileManager.default.removeItem(at: folder)
 }
+
+/// `FujilinkChecks --picture FILE.png [es]`: the window of the page and of the README, with five photos chosen. No RAF among them, because an
+/// X-T30 II does not give them over its Wi-Fi. Without 8920 either: its made-up hour is earlier than 8916's, and it looked badly ordered.
+@MainActor
+func picture(_ out: URL, spanish: Bool) async {
+    let before = UserDefaults.standard.string(forKey: Tx.languageKey)
+    UserDefaults.standard.set(spanish ? "es" : "en", forKey: Tx.languageKey)
+    defer { UserDefaults.standard.set(before, forKey: Tx.languageKey) }
+    NSApplication.shared.setActivationPolicy(.accessory)
+    NSApp.appearance = NSAppearance(named: .aqua)
+    let cam = SimulatedCamera(files: SampleCard.files().filter { !$0.value.name.hasSuffix("RAF") && $0.value.name != "DSCF8920.JPG" })!, m = LinkModel()
+    (m.keepsSettings, m.logFolder, m.folder) = (false, nil, URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink"))
+    (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", cam.port, 0.2, 0.1)
+    let size = CGSize(width: 860, height: 540)
+    let w = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+    w.isReleasedWhenClosed = false
+    let v = NSHostingView(rootView: LinkView(model: m).tint(Color(.sRGB, red: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255)))
+    w.contentView = v
+    w.setContentSize(size)
+    w.orderBack(nil)
+    await m.connect()
+    m.selection = Set(m.rows.prefix(5).map(\.id))
+    // the miniatures arrive one by one: it waits for all that are seen
+    let drawn = { m.rows.filter { $0.thumbnail != nil }.count }
+    for _ in 0..<100 where drawn() < min(15, m.rows.count) { try? await Task.sleep(for: .milliseconds(100)) }
+    try? await Task.sleep(for: .milliseconds(500))
+    guard let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return check(false, "no picture") }
+    r.size = size
+    v.cacheDisplay(in: v.bounds, to: r)
+    check((try? r.representation(using: .png, properties: [:])?.write(to: out)) != nil && m.selection.count == 5 && m.problem == nil, "the picture: \(m.problem ?? "")")
+    print("picture: \(r.pixelsWide) × \(r.pixelsHigh), \(drawn()) miniatures")
+    w.close()
+    await m.disconnect()
+    cam.shutDown()
+}
 private func contentsOf(_ u: URL) -> Int { ((try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []).filter { !$0.hasPrefix(".") }.count }

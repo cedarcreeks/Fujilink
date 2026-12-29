@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi</title>
-<meta name="description" content="A free Mac app that copies photos from a Fujifilm X or GFX camera over the camera's own Wi-Fi. It only reads: it cannot delete or change anything on the camera.">
-<meta property="og:title" content="Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi"><meta property="og:description" content="A free Mac app that copies photos from a Fujifilm X or GFX camera over the camera's own Wi-Fi. It only reads: it cannot delete or change anything on the camera.">
+<title>Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi or cable</title>
+<meta name="description" content="A free Mac app that copies photos from a Fujifilm X or GFX camera: over the camera's own Wi-Fi, by cable, or from its card. It only reads: it cannot delete or change your photos or settings.">
+<meta property="og:title" content="Fujilink: your Fujifilm's photos on your Mac, by Wi-Fi or cable"><meta property="og:description" content="A free Mac app that copies photos from a Fujifilm X or GFX camera: over the camera's own Wi-Fi, by cable, or from its card. It only reads: it cannot delete or change your photos or settings.">
 <meta property="og:type" content="website"><meta property="og:image" content="https://cedarcreeks.github.io/Fujilink/img/window.png">
 <link rel="alternate" hreflang="en" href="https://cedarcreeks.github.io/Fujilink/"><link rel="alternate" hreflang="es" href="https://cedarcreeks.github.io/Fujilink/es/">
 <link rel="icon" href="img/icon.png">
@@ -30,6 +30,7 @@ section{padding:52px 0 0}
 .steps li{counter-increment:s;border-top:3px solid var(--clay);padding-top:14px}
 .steps h3::before{content:counter(s) ". "}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:36px}
+h2+.three{margin-top:20px}
 .panel{background:var(--card);border-radius:16px;padding:28px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;margin-top:18px;min-width:520px}
 th,td{text-align:left;padding:10px 26px 10px 0;border-bottom:1px solid var(--line)}th{font-size:.9rem;color:var(--soft);font-weight:600}
@@ -41,23 +42,24 @@ footer{margin-top:64px;border-top:1px solid var(--line);padding:24px 0 48px;colo
 <nav><img src="img/icon.png" alt=""><b>Fujilink</b><a href="es/" hreflang="es">Español</a><a href="https://github.com/cedarcreeks/Fujilink">GitHub</a></nav>
 <header>
 <h1>Your Fujifilm's photos, on your Mac, without the phone in between</h1>
-<p class="lead">Fujilink uses the camera's own Wi-Fi, shows you what is on the card and copies what you choose, at full size. It is free and open source.</p>
+<p class="lead">Fujilink uses the camera's own Wi-Fi, shows you what is on the card and copies what you choose, at full size. By cable or with the card in the Mac, RAF files too. It is free and open source.</p>
 <a class="get" href="https://github.com/cedarcreeks/Fujilink/releases/latest/download/Fujilink.dmg">Download for Mac</a>
-<p class="need">macOS 13 or later, Apple Silicon or Intel. Less than 1 MB.</p>
+<p class="need">macOS 13 or later, Apple Silicon or Intel. Less than 2 MB.</p>
 </header>
 <main>
-<img class="shot" src="img/window.png" width="1440" height="876" alt="Fujilink's window: the photos on the card in rows, five of them chosen, and the buttons Copy new and Copy 5">
+<video class="shot" controls muted playsinline preload="none" width="1280" height="800" poster="img/window.png" src="img/film_en.mp4" aria-label="Twenty seconds of Fujilink: it connects to the camera, five photos are chosen and it copies them"></video>
 <section><h2>How it goes</h2><ol class="steps"><li><h3>On the camera</h3><p>With a photo on the screen, press MENU/OK and choose <b>WIRELESS COMMUNICATION</b>.</p></li><li><h3>On the Mac</h3><p>In the Wi-Fi menu, choose the network that starts with <b>FUJIFILM</b>.</p></li><li><h3>In Fujilink</h3><p>Press <b>Connect</b>, and OK on the camera if it asks. The newest photos come first; <b>Copy new</b> brings what is not on the Mac yet.</p></li></ol></section>
+<section><h2>And also</h2><div class="three"><div><h3>By cable, or from the card</h3><p>With the camera in <b>USB CARD READER</b>, or its card in the Mac, a button with its name appears. It is the fastest way, and the RAF files come too.</p></div><div><h3>If the camera falls asleep</h3><p>The copy waits, and goes on by itself where it was, even in the middle of a photo. What you had chosen is still chosen.</p></div><div><h3>Where you took them</h3><p>With a GPX track from your phone or watch, <b>Add places…</b> gives each copied photo the place where you took it. The camera is not touched.</p></div></div></section>
 <section class="three">
-<div><h2>It only reads</h2><p>Fujilink cannot delete, rename or format, nor change a setting, a recipe or the clock. What it can say to the camera is a short closed list, and a second list checks every message before it leaves.</p><p><a href="https://github.com/cedarcreeks/Fujilink/blob/main/SECURITY.md">How that is guaranteed</a></p></div>
-<div><h2>Nothing leaves your Mac</h2><p>No account, no internet, no statistics. It runs inside macOS's sandbox and only writes in the folder you choose.</p></div>
+<div><h2>It only reads</h2><p>Fujilink cannot delete, rename or format, nor change a setting, a recipe or the clock. What it can say to the camera is a short closed list, and a second list checks every message before it leaves. The one thing it can leave on a camera is its name among the paired devices, if you ask it to pair by Bluetooth.</p><p><a href="https://github.com/cedarcreeks/Fujilink/blob/main/SECURITY.md">How that is guaranteed</a></p></div>
+<div><h2>Nothing leaves your Mac</h2><p>No account, no internet, no statistics. It runs inside macOS's sandbox and only writes in Pictures, in the folder you choose and in its log.</p></div>
 <div><h2>Whole files</h2><p>JPEG and films arrive as they are on the card and are checked before they get their name. Around 2.7 MB per second with an X-T30 II, which is as fast as its Wi-Fi goes.</p></div>
 </section>
 <section><div class="panel"><h2>The first time you open it</h2><p>macOS will say that it could not check Fujilink. That is because registering an app with Apple costs 99 dollars a year, and this one is free. To open it:</p><ol class="plain"><li>Click <b>Done</b> in that message.</li><li>Open <b>System Settings → Privacy &amp; Security</b> and scroll down to the line about Fujilink.</li><li>Click <b>Open Anyway</b>. It only happens once.</li></ol></div></section>
 <section><h2>Cameras tried</h2>
-<div class="scroll"><table><thead><tr><th scope="col">Camera</th><th scope="col">JPEG</th><th scope="col">RAF by Wi-Fi</th><th scope="col">Film</th></tr></thead><tbody><tr><td>X-T30 II</td><td>Yes, whole</td><td>No, the camera refuses</td><td>Yes, whole</td></tr></tbody></table></div>
-<p>Only one so far, the author's. Others with WIRELESS COMMUNICATION in the playback menu speak the same language and should work. The X100VI, X-T30 III and other recent ones hide their Wi-Fi, and Fujilink cannot reach them yet.</p><p><a href="https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml">Did you try yours? Say how it went</a></p></section>
-<section><h2>In the next version, being tested now</h2><ul class="plain"><li>Copying by cable or from the card, with RAF files</li><li>RAF files by Wi-Fi with the cameras that have PC AUTO SAVE</li><li>Recent cameras that pair by Bluetooth</li><li>Going on by itself when the camera falls asleep</li><li>Adding to each photo the place where you took it, from a GPS track</li></ul></section>
+<div class="scroll"><table><thead><tr><th scope="col">Camera</th><th scope="col">JPEG by Wi-Fi</th><th scope="col">RAF by Wi-Fi</th><th scope="col">By cable or card</th></tr></thead><tbody><tr><td>X-T30 II</td><td>Yes, whole</td><td>No, the camera refuses</td><td>Yes, RAF too</td></tr></tbody></table></div>
+<p>Only one so far, the author's. Others with WIRELESS COMMUNICATION in the playback menu speak the same language and should work. The X100VI, X-T30 III and other recent ones hide their Wi-Fi until something pairs with them; Fujilink knows how, but nobody has tried it on a real one.</p><p><a href="https://github.com/cedarcreeks/Fujilink/issues/new?template=camera.yml">Did you try yours? Say how it went</a></p></section>
+<section><h2>Written, and waiting for someone with the camera</h2><ul class="plain"><li>Recent cameras that pair by Bluetooth (X100VI, X-T30 III and others)</li><li>RAF files by Wi-Fi with the cameras that have PC AUTO SAVE, on the same network as the Mac</li></ul></section>
 </main>
-<footer><p>Made by cedarcreeks with the help of an AI, under the MIT licence. Fujilink is not made, endorsed or supported by FUJIFILM Corporation. The photos in the picture are drawings.</p><p><a href="https://github.com/cedarcreeks/Fujilink">Code</a> · <a href="https://github.com/cedarcreeks/Fujilink/issues">Problems and questions</a></p></footer>
+<footer><p>Made by cedarcreeks with the help of an AI, under the MIT licence. Fujilink is not made, endorsed or supported by FUJIFILM Corporation. The photos in the film are drawings.</p><p><a href="https://github.com/cedarcreeks/Fujilink">Code</a> · <a href="https://github.com/cedarcreeks/Fujilink/issues">Problems and questions</a></p></footer>
 </div></body></html>
