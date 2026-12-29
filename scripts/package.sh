@@ -39,10 +39,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>To talk to your camera, over its own Wi-Fi network. Para hablar con tu cámara, por su propia red wifi.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>To ask your camera to turn on its Wi-Fi, when you press the button for it. Para pedir a tu cámara que encienda su wifi, cuando pulses el botón para ello.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-# What macOS lets the app do, whatever happens inside it: go out to the network, be called by a camera, see the cameras and cards connected by USB, write in
+# What macOS lets the app do, whatever happens inside it: go out to the network, be called by a camera, use Bluetooth if the person
+# says so, see the cameras and cards connected by USB, write in
 # Pictures, in the folder the person chooses and in its log. Not read anything else, or use the camera, the microphone, the contacts or the location.
 RIGHTS="$(mktemp -t fujilink-rights)"
 trap 'rm -f "$RIGHTS"' EXIT

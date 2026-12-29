@@ -62,11 +62,19 @@ public enum FileCheck {
         return p?[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
+    /// What a photo says of itself. macOS does not open the RAF files of every camera, and then it is their preview, a JPEG, that says it.
+    static func notes(_ url: URL) -> [CFString: Any]? {
+        let p = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        guard p?[kCGImagePropertyExifDictionary] == nil, raf(url) == nil, let d = try? Data(contentsOf: url, options: .mappedIfSafe) else { return p }
+        func be(_ i: Int) -> Int { d[i..<i + 4].reduce(0) { $0 << 8 | Int($1) } }
+        let preview = Data(d[be(0x54)..<be(0x54) + be(0x58)])
+        return CGImageSourceCreateWithData(preview as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+    }
+
     /// When a photo says that it was taken: the time on the camera's clock, written as if it were UTC, and the moment it was,
     /// with the time zone that the photo gives or, without one, this Mac's. Nil if it is not a photo or says nothing.
     static func taken(_ url: URL) -> (wall: Date, moment: Date)? {
-        guard let s = CGImageSourceCreateWithURL(url as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
-              let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any], let at = e[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
+        guard let p = notes(url), let e = p[kCGImagePropertyExifDictionary] as? [CFString: Any], let at = e[kCGImagePropertyExifDateTimeOriginal] as? String else { return nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy:MM:dd HH:mm:ss"
@@ -175,6 +183,12 @@ public struct Copier {
         let apart = a.timeIntervalSince(b)
         return abs(apart) < 86_403 && abs(apart - (apart / 900).rounded() * 900) <= 2
     }
+    /// Notes on a file what it is a copy of.
+    static func note(_ u: URL, _ item: Item) {
+        let b = Array(mark(item).utf8)
+        _ = setxattr(u.path, markName, b, b.count, 0, 0)
+    }
+    static func isOurs(_ u: URL) -> Bool { mark(of: u) != nil }
     private static func mark(of u: URL) -> String? {
         var b = [UInt8](repeating: 0, count: 200)
         let n = getxattr(u.path, markName, &b, b.count, 0, 0)
@@ -236,8 +250,7 @@ public struct Copier {
         if !again {
             try? FileManager.default.removeItem(at: part)
             guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw CopyError.disk(dir.path) }
-            let b = Array(mark.utf8)
-            _ = setxattr(part.path, Self.markName, b, b.count, 0, 0)
+            Self.note(part, item)
         }
         guard let f = try? FileHandle(forUpdating: part) else { throw CopyError.disk(dir.path) }
         do {

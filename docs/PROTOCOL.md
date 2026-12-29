@@ -47,6 +47,33 @@ and every order the program can build; and one place only in the program writes 
   same with that one, and it stops.
 - It does not knock again after an answer that makes no sense, when the camera refuses, or when nobody presses OK on it.
 
+## Over Bluetooth: asking for the Wi-Fi
+
+Recent cameras hide their Wi-Fi and turn it on when a device that they know asks for it over Bluetooth. Only when the person presses the button,
+and after telling them, Fujilink does this ([Bluetooth.swift](../Sources/FujilinkKit/Bluetooth.swift)):
+
+1. It looks for a camera in PAIRING, by its maker's number (04D8). Its announcement says of which of two kinds it is.
+2. Earlier ones (type 2): it writes back the four bytes that the camera announced. Later ones (type 1): macOS and the camera show a number, the
+   person compares them, and Fujilink writes back the camera's identification with its last byte set to 20.
+3. It writes its name, `Fujilink`. The camera keeps it, and the person can delete it in the camera's menu.
+4. It reads the name of the network and its password, writes `03 00` (seeing the photos) in the word for functions, and waits for the
+   camera to say that its Wi-Fi is on.
+5. The person joins that network. Once the camera has been greeted over it, the Bluetooth connection ends.
+
+| word | what is written |
+|---|---|
+| `aba356eb…` | the four bytes that the camera has announced |
+| `f557d96b…` | the identification that the camera has just given, with its last byte set to 20 |
+| `85b9163e…` | `Fujilink` and a zero |
+| `600655e6…` | `03 00` |
+
+Any other word, and any other value in these, is refused by a second list that looks at the bytes, like the one of the orders. The clock, the location,
+the shutter, the copy of the settings and the firmware have words of their own, which are not there. Neither is the one with which the maker's own app identifies
+itself: Fujilink does not say that it is that.
+
+This has been tried only with a simulated camera. The steps are those that other people's programs follow with real ones: fujikit with an X100VI of the first kind,
+fuji-bridge and furble with the second.
+
 ## When it is the camera that calls: PC AUTO SAVE
 
 Cameras up to 2022 can join a Wi-Fi network and send their photos, RAF included, to a computer that they know. The camera and the Mac are

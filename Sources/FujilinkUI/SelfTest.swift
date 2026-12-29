@@ -237,6 +237,7 @@ public enum SelfTest {
         // a camera that sends its photos: from inside the sandbox, it can call
         try? FileManager.default.removeItem(at: copies)
         m.forget()
+        try? await Task.sleep(for: .milliseconds(300))
         m.explainsSending = true
         await picture("12_waiting_for_a_call")
         how = .init(); how.state = 3
@@ -253,6 +254,28 @@ public enum SelfTest {
         step("nothing else was said to it", cam.violations.isEmpty && cam.politeEnds == 1, ["violations": cam.violations])
         cam.shutDown()
         m.explainsSending = false
+
+        // a camera that turns its Wi-Fi on over Bluetooth. The radio is not there either: with the real one, macOS would ask the person
+        m.forget()
+        m.openRadio = Waker.simulated
+        // with the first page already there, as whoever presses it finds it
+        try? await Task.sleep(for: .milliseconds(300))
+        m.explainsPairing = true
+        for l in Language.allCases.reversed() {
+            UserDefaults.standard.set(l.rawValue, forKey: Tx.languageKey)
+            await picture("13_pairing_\(l.rawValue)")
+        }
+        await m.pair()
+        var given = false
+        if case let .on(n) = m.radio { given = n.password != nil }
+        await picture("14_the_cameras_network")
+        cam = camera(.init())
+        await m.connect()
+        step("pairs, says the network and lets go once connected", given && m.phase == .ready && m.radio == .quiet && m.paired.count == 1, ["given": given, "said": m.problem ?? ""])
+        await m.disconnect()
+        cam.shutDown()
+        m.paired.forEach(m.forget)
+        m.explainsPairing = false
 
         // through macOS, from inside the sandbox
         if let card {

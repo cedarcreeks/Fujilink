@@ -33,7 +33,7 @@ struct Rng {
     mutating func bytes(_ n: Int) -> [UInt8] { (0..<n).map { _ in UInt8(truncatingIfNeeded: next()) } }
 }
 
-/// With `--only returning`, `cable` or `sending`, that part; with `--only core`, all but what goes through the window; without it, everything.
+/// With `--only returning`, `cable`, `sending`, `pairing` or `places`, that part; with `--only core`, all but what goes through the window; without it, everything.
 let only = CommandLine.arguments.firstIndex(of: "--only").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
 /// The window's model lives in the main thread, which is this one.
 func inTheWindow(_ body: @escaping @MainActor () async -> Void) {
@@ -77,15 +77,30 @@ if let i = CommandLine.arguments.firstIndex(of: "--write-card") {
     }
     exit(0)
 }
+// before anything that uses them: what is declared further down does not exist yet when only one part is run
+let allowedOrders: Set<UInt16> = [0x1002, 0x1003, 0x1007, 0x1008, 0x100A, 0x1015, 0x1016, 0x101B, 0x9050, 0x9053, 0x9054, 0x9055]
+let allowedSwitches: Set<UInt32> = [0xDF00, 0xDF01, 0xDF22, 0xDF23, 0xDF25, 0xDF28, 0xD226, 0xD227]
+let photo = jpeg(900, 600, 1), small = jpeg(300, 200, 2), miniature = jpeg(160, 120, 3)
+var rng = Rng(s: 20261223)
+let card: [UInt32: SimulatedCamera.File] = [
+    1: .init(name: "DSCF0001.JPG", date: "20261220T101112", data: photo, thumbnail: miniature, width: 900, height: 600),
+    2: .init(name: "DSCF0002.RAF", date: "20261220T101113", data: raf(small, rng.bytes(2_300_001)), thumbnail: miniature, width: 900, height: 600),
+    3: .init(name: "DSCF0003.MOV", date: "20261221T090000", data: film(700_001), thumbnail: miniature, width: 1920, height: 1080),
+    40: .init(name: "DSCF0004.JPG", date: "20261222T235959", data: jpeg(640, 420, 4), thumbnail: miniature, width: 640, height: 420),
+]
+if let i = CommandLine.arguments.firstIndex(of: "--film"), let f = CommandLine.arguments.dropFirst(i + 1).first {
+    inTheWindow { await film(URL(fileURLWithPath: f), spanish: CommandLine.arguments.contains("es")) }
+    finish()
+}
 if only == "returning" { inTheWindow(returning); finish() }
 if only == "cable" { inTheWindow(cable); finish() }
+if only == "places" { locatingCore(); inTheWindow(locating); finish() }
+if only == "pairing" { pairingCore(); inTheWindow(pairing); finish() }
 if only == "sending" { sendingCore(); inTheWindow(sending); finish() }
 
 // MARK: - What may go out
 
 /// Everything a camera of this program may ever hear, written here a third time.
-let allowedOrders: Set<UInt16> = [0x1002, 0x1003, 0x1007, 0x1008, 0x100A, 0x1015, 0x1016, 0x101B, 0x9050, 0x9053, 0x9054, 0x9055]
-let allowedSwitches: Set<UInt32> = [0xDF00, 0xDF01, 0xDF22, 0xDF23, 0xDF25, 0xDF28, 0xD226, 0xD227]
 
 do {
     let wall = Firewall()
@@ -217,14 +232,6 @@ do {
     check(cam.violations.isEmpty && cam.orders.map(\.code) == [0x1002, 0x1015], "the camera heard \(cam.violations) \(cam.orders.map(\.code))")
     cam.shutDown()
 }
-var rng = Rng(s: 20261223)
-let photo = jpeg(900, 600, 1), small = jpeg(300, 200, 2), miniature = jpeg(160, 120, 3)
-let card: [UInt32: SimulatedCamera.File] = [
-    1: .init(name: "DSCF0001.JPG", date: "20261220T101112", data: photo, thumbnail: miniature, width: 900, height: 600),
-    2: .init(name: "DSCF0002.RAF", date: "20261220T101113", data: raf(small, rng.bytes(2_300_001)), thumbnail: miniature, width: 900, height: 600),
-    3: .init(name: "DSCF0003.MOV", date: "20261221T090000", data: film(700_001), thumbnail: miniature, width: 1920, height: 1080),
-    40: .init(name: "DSCF0004.JPG", date: "20261222T235959", data: jpeg(640, 420, 4), thumbnail: miniature, width: 640, height: 420),
-]
 
 struct Result {
     var error: Error?
@@ -707,7 +714,9 @@ do {
 // MARK: - The camera leaves and comes back
 
 sendingCore()
-if only != "core" { inTheWindow(returning); inTheWindow(cable); inTheWindow(sending) }
+pairingCore()
+locatingCore()
+if only != "core" { inTheWindow(pairing); inTheWindow(locating); inTheWindow(returning); inTheWindow(cable); inTheWindow(sending) }
 
 // MARK: - Words
 

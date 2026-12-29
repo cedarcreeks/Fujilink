@@ -37,6 +37,16 @@ public final class LinkModel: ObservableObject {
     @Published public private(set) var route = Route.wifi
     /// On the first page, the steps for a camera that sends its photos are open. (Here because `@State` needs Xcode.)
     @Published public var explainsSending = false
+    /// The same, for cameras that turn their Wi-Fi on over Bluetooth.
+    @Published public var explainsPairing = false
+    public enum RadioState: Equatable { case quiet, working(Waker.Step), on(CameraNetwork) }
+    @Published public private(set) var radio = RadioState.quiet
+    /// The cameras that know this Mac.
+    @Published public private(set) var paired: [Paired] = (UserDefaults.standard.data(forKey: LinkModel.pairedKey)).flatMap { try? JSONDecoder().decode([Paired].self, from: $0) } ?? []
+    static let pairedKey = "FujilinkPaired"
+    /// The Mac's Bluetooth, or one that is not there. It is only used once somebody asks for it: macOS asks them then.
+    public var openRadio: (SessionLog) -> Waker = Waker.onThisMac
+    private var waker: Waker?
     /// The cameras and cards connected to the Mac.
     @Published public private(set) var connected: [Connected] = []
     @Published public var folder: URL { didSet { if keepsSettings { Self.keep(folder) }; markAlready() } }
@@ -167,10 +177,79 @@ public final class LinkModel: ObservableObject {
                 return (s.cameraName, s.handles, s.onTheCard, s.handles.map { Row(id: $0, item: s.known($0)) })
             }
             (camera, rows, list, phase, onTheCard) = (name, first, handles, .ready, all)
+            // greeted over its Wi-Fi, it does not need the other
+            if case .on = radio { stopRadio() }
             number()
             markAlready()
             filler = Task { await fill(s) }
         } catch { await end(error) }
+    }
+
+    // MARK: Where they were taken
+
+    /// How many photos have been looked at of how many, while places are being noted; nil the rest of the time.
+    @Published public private(set) var placing: (index: Int, of: Int)?
+    private var placesStop: Stop?
+
+    /// On the photos already copied to the folder, from the track that a telephone or a watch kept. The camera has no part in it.
+    public func addPlaces(_ gpx: URL) async {
+        guard placing == nil, phase != .copying else { return }
+        let stop = Stop(), folder = folder, log = SessionLog(folder: logFolder)
+        (placesStop, placing, problem, result) = (stop, (0, 0), nil, [])
+        let r: Result<Places.Tally, Error> = await withCheckedContinuation { k in
+            DispatchQueue.global(qos: .userInitiated).async {
+                k.resume(returning: Result {
+                    let track = try Track(gpx: gpx)
+                    return Places.add(track, to: folder, log: log, stop: stop) { i, n in DispatchQueue.main.async { if self.placesStop === stop { self.placing = (i + 1, n) } } }
+                })
+            }
+        }
+        (placesStop, placing) = (nil, nil)
+        switch r {
+        case let .success(t):
+            result = [("places.noted", t.noted), ("places.beside", t.beside), ("places.had", t.hadOne), ("places.away", t.away), ("places.undated", t.undated), ("places.failed", t.failed)]
+                .filter { $0.1 > 0 }.map { String(format: Tx.t($0.0), $0.1) }
+            if result.isEmpty { result = [Tx.t("places.none")] }
+        case let .failure(e): problem = Tx.say(e)
+        }
+    }
+    public func stopPlaces() { placesStop?.raise() }
+
+    // MARK: Cameras that turn their Wi-Fi on over Bluetooth
+
+    /// With a camera whose owner has told it to pair. It keeps this Mac's name.
+    public func pair() async {
+        await withRadio { w, tell in
+            let (c, n) = try w.pair(progress: tell)
+            return (c, n)
+        }
+    }
+    public func wake(_ c: Paired) async { await withRadio { w, tell in (c, try w.wake(c, progress: tell)) } }
+    public func forget(_ c: Paired) { paired.removeAll { $0.id == c.id }; keepPaired() }
+    private func keepPaired() { if keepsSettings, let d = try? JSONEncoder().encode(paired) { UserDefaults.standard.set(d, forKey: Self.pairedKey) } }
+
+    private func withRadio(_ body: @escaping (Waker, @escaping (Waker.Step) -> Void) throws -> (Paired, CameraNetwork)) async {
+        guard phase == .idle, waker == nil else { return }
+        let w = openRadio(SessionLog(folder: logFolder))
+        (waker, problem, result, radio) = (w, nil, [], .working(.looking))
+        let r: Result<(Paired, CameraNetwork), Error> = await withCheckedContinuation { k in
+            queue.async { k.resume(returning: Result { try body(w) { s in DispatchQueue.main.async { if self.waker === w, case .working = self.radio { self.radio = .working(s) } } } }) }
+        }
+        switch r {
+        case let .success((c, n)):
+            radio = .on(n)
+            paired.removeAll { $0.id == c.id }
+            paired.append(c)
+            keepPaired()
+        case let .failure(e): (waker, radio, problem) = (nil, .quiet, Tx.say(e))
+        }
+    }
+
+    /// Ends the connection, or stops what is under way.
+    public func stopRadio() {
+        if case .working = radio { waker?.stop.raise(); return }
+        waker?.letGo()
+        (waker, radio) = (nil, .quiet)
     }
 
     /// Back to the first page, once disconnected.

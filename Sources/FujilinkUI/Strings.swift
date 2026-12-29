@@ -35,6 +35,14 @@ public enum Tx {
         case LinkError.cancelled: return t("e.cancelled", in: d)
         case LinkError.unplugged: return t("e.unplugged", in: d)
         case let LinkError.unreadable(s): return f("e.unreadable", s)
+        case is Track.Problem: return t("e.track", in: d)
+        case RadioError.off: return t("e.radioOff", in: d)
+        case RadioError.notAllowed: return t("e.radioNo", in: d)
+        case RadioError.nobody: return t("e.radioNobody", in: d)
+        case RadioError.comparing: return t("e.radioCompare", in: d)
+        case RadioError.forgotten: return t("e.forgotten", in: d)
+        case RadioError.dropped, RadioError.busy, RadioError.refused: return t("e.radioBusy", in: d)
+        case RadioError.forbidden: return t("e.forbidden", in: d)
         case let CopyError.damaged(n, _): return f("e.damaged", n)
         case let CopyError.noRoom(n): return f("e.room", n)
         case let CopyError.disk(s): return f("e.disk", s)
@@ -44,11 +52,28 @@ public enum Tx {
 
     static let en: [String: String] = [
         "title": "Photos from your Fujifilm camera",
-        "readOnly": "Fujilink only reads: it cannot delete, change settings or write anything on the camera.",
+        "readOnly": "Fujilink only reads your photos: it cannot delete them, nor change the camera's settings.",
         "byCable": "By cable, or with the card in the Mac", "byWifi": "By the camera's Wi-Fi", "open": "Open %@", "back": "Back",
         "cable.none": "The fastest, and the RAF files come too. Put the card in the Mac, or connect the camera with its cable: in the camera's connection settings, CONNECTION MODE has to be USB CARD READER. A button appears here.",
         "cable.some": "The fastest, and the RAF files come too. Nothing on the card is changed.",
         "unplugged.waiting": "The card or the camera is not connected. Connect it again: Fujilink goes on by itself.",
+        "places": "Add places…",
+        "places.what": "Choose the GPX file with the way you went, from your phone or watch. The photos that Fujilink has copied to this folder get the place where you were when you took them. Only the copies on the Mac: the camera is not involved.",
+        "places.doing": "Adding places: %d of %d", "places.none": "There are no photos copied by Fujilink in this folder.",
+        "places.noted": "Photos with their place: %d.", "places.beside": "Photos with their place in a file beside them (.xmp), for programs that read it, such as Lightroom: %d.",
+        "places.had": "Photos that already had one, not touched: %d.", "places.away": "Photos taken when the track says nothing: %d.",
+        "places.undated": "Photos that do not say when they were taken: %d.", "places.failed": "Photos on which it could not be written: %d.",
+        "e.track": "This file is not a GPS track with times. Export it as GPX from the app that recorded it.",
+        "byPairing": "Cameras that pair by Bluetooth (X100VI and other recent ones)",
+        "pair.what": "These cameras hide their Wi-Fi and turn it on when somebody they know asks. Fujilink asks for that and nothing else, and tells you the network and its password.",
+        "pair.warning": "Pairing writes one thing on the camera: the name of this Mac, “Fujilink”, among the devices it knows. It is not known yet whether the camera goes on remembering your phone, or you have to pair it again.",
+        "pair.new": "Pair with a camera", "pair.wake": "Turn on the Wi-Fi of %@", "pair.forget": "Forget",
+        "pair.on": "The camera's Wi-Fi is on. In the Mac's Wi-Fi menu, choose Other Network…, type this name, choose WPA2 and paste the password. Then press Connect.",
+        "pair.on.open": "The camera's Wi-Fi is on. In the Mac's Wi-Fi menu, choose this network. Then press Connect.",
+        "pair.network": "Network", "pair.password": "Password", "pair.copy": "Copy",
+        "s.radio.looking": "Looking for a camera. On it: Bluetooth/SMARTPHONE SETTING, PAIRING (PAIRING REGISTRATION in earlier ones).",
+        "s.radio.comparing": "Compare the number on the camera with the one that macOS shows, and accept on both.",
+        "s.radio.asking": "Introducing ourselves…", "s.radio.turningOn": "The camera is turning its Wi-Fi on…",
         "bySending": "RAF by Wi-Fi, with the camera's PC AUTO SAVE",
         "send.what": "Many cameras do not give their RAF files over their own Wi-Fi, but do send them to a computer that they know. Cameras up to 2022 have this function; later ones do not. The camera and the Mac have to be on the same Wi-Fi network, which is not the camera's.",
         "send.1": "Here: press Wait for the camera.",
@@ -86,6 +111,12 @@ public enum Tx {
         "e.no": "The camera answered no. Nothing has changed on it. The log says to what.",
         "e.forbidden": "Fujilink stopped an order that is not on its list. Nothing was sent. The log says which.",
         "e.cancelled": "Stopped.",
+        "e.radioOff": "Bluetooth is off on this Mac.",
+        "e.radioNo": "macOS does not let Fujilink use Bluetooth. You can change it in System Settings, Privacy & Security, Bluetooth.",
+        "e.radioNobody": "No camera answers over Bluetooth. It has to be on and near, and to pair, in PAIRING.",
+        "e.radioCompare": "The numbers were not accepted in time. Try again.",
+        "e.forgotten": "The camera and the Mac do not know each other any more. Remove the camera in the Mac's Bluetooth settings, if it is there, and pair again.",
+        "e.radioBusy": "The camera did not turn its Wi-Fi on. If it has a cable connected, unplug it; turn the camera off and on, and try again.",
         "e.nobodyCalled": "No camera has called. It has to be on the same Wi-Fi network as the Mac, and know it as “Fujilink”.",
         "e.occupied": "Another program is already waiting for cameras on this Mac, probably Fujifilm's PC AutoSave. Close it and try again.",
         "e.unplugged": "The card or the camera is no longer connected to the Mac. Connect it again.",
@@ -99,11 +130,28 @@ public enum Tx {
 
     static let es: [String: String] = [
         "title": "Las fotos de tu cámara Fujifilm",
-        "readOnly": "Fujilink sólo lee: no puede borrar, cambiar ajustes ni escribir nada en la cámara.",
+        "readOnly": "Fujilink sólo lee tus fotos: no puede borrarlas ni cambiar los ajustes de la cámara.",
         "byCable": "Con el cable, o con la tarjeta en el Mac", "byWifi": "Con el wifi de la cámara", "open": "Abrir %@", "back": "Volver",
         "cable.none": "Lo más rápido, y llegan también los RAF. Mete la tarjeta en el Mac o conecta la cámara con su cable: en los ajustes de conexión de la cámara, el modo de conexión tiene que ser el de lector de tarjetas USB (USB CARD READER). Aquí aparecerá un botón.",
         "cable.some": "Lo más rápido, y llegan también los RAF. En la tarjeta no se cambia nada.",
         "unplugged.waiting": "La tarjeta o la cámara no está conectada. Vuelve a conectarla: Fujilink sigue solo.",
+        "places": "Añadir lugares…",
+        "places.what": "Elige el fichero GPX con el camino que hiciste, del móvil o del reloj. Las fotos que Fujilink ha copiado a esta carpeta reciben el lugar donde estabas al hacerlas. Sólo las copias del Mac: la cámara no interviene.",
+        "places.doing": "Añadiendo lugares: %d de %d", "places.none": "En esta carpeta no hay fotos copiadas por Fujilink.",
+        "places.noted": "Fotos con su lugar: %d.", "places.beside": "Fotos con su lugar en un fichero al lado (.xmp), para programas que lo leen, como Lightroom: %d.",
+        "places.had": "Fotos que ya tenían uno, sin tocar: %d.", "places.away": "Fotos hechas cuando el recorrido no dice nada: %d.",
+        "places.undated": "Fotos que no dicen cuándo se hicieron: %d.", "places.failed": "Fotos en las que no se pudo escribir: %d.",
+        "e.track": "Este fichero no es un recorrido GPS con horas. Expórtalo como GPX desde la app que lo grabó.",
+        "byPairing": "Cámaras que se emparejan por Bluetooth (X100VI y otras recientes)",
+        "pair.what": "Estas cámaras esconden su wifi y lo encienden cuando se lo pide alguien que conocen. Fujilink pide eso y nada más, y te dice la red y su contraseña.",
+        "pair.warning": "Emparejar escribe una sola cosa en la cámara: el nombre de este Mac, «Fujilink», entre los aparatos que conoce. Aún no se sabe si la cámara sigue recordando tu móvil o si habrá que emparejarlo otra vez.",
+        "pair.new": "Emparejar una cámara", "pair.wake": "Encender el wifi de la %@", "pair.forget": "Olvidar",
+        "pair.on": "El wifi de la cámara está encendido. En el menú de wifi del Mac, elige Otra red…, escribe este nombre, elige WPA2 y pega la contraseña. Después pulsa Conectar.",
+        "pair.on.open": "El wifi de la cámara está encendido. En el menú de wifi del Mac, elige esta red. Después pulsa Conectar.",
+        "pair.network": "Red", "pair.password": "Contraseña", "pair.copy": "Copiar",
+        "s.radio.looking": "Buscando una cámara. En ella: ajustes de Bluetooth y smartphone, emparejamiento (PAIRING).",
+        "s.radio.comparing": "Compara el número de la cámara con el que enseña macOS y acepta en los dos.",
+        "s.radio.asking": "Presentándose…", "s.radio.turningOn": "La cámara está encendiendo su wifi…",
         "bySending": "RAF por wifi, con el PC AUTO SAVE de la cámara",
         "send.what": "Muchas cámaras no dan sus RAF por su propio wifi, pero sí los envían a un ordenador que conocen. Tienen esta función las cámaras de hasta 2022; las posteriores, no. La cámara y el Mac tienen que estar en la misma red wifi, que no es la de la cámara.",
         "send.1": "Aquí: pulsa Esperar a la cámara.",
@@ -141,6 +189,12 @@ public enum Tx {
         "e.no": "La cámara dijo que no. No ha cambiado nada en ella. El registro dice a qué.",
         "e.forbidden": "Fujilink paró una orden que no está en su lista. No se envió nada. El registro dice cuál.",
         "e.cancelled": "Parado.",
+        "e.radioOff": "El Bluetooth de este Mac está apagado.",
+        "e.radioNo": "macOS no deja a Fujilink usar el Bluetooth. Se cambia en Ajustes del Sistema, Privacidad y seguridad, Bluetooth.",
+        "e.radioNobody": "Ninguna cámara contesta por Bluetooth. Tiene que estar encendida y cerca, y, para emparejarla, en su menú de emparejamiento.",
+        "e.radioCompare": "Los números no se aceptaron a tiempo. Vuelve a intentarlo.",
+        "e.forgotten": "La cámara y el Mac ya no se conocen. Quita la cámara de los ajustes de Bluetooth del Mac, si está, y emparéjala otra vez.",
+        "e.radioBusy": "La cámara no encendió su wifi. Si tiene un cable conectado, quítalo; apaga y enciende la cámara y vuelve a intentarlo.",
         "e.nobodyCalled": "No ha llamado ninguna cámara. Tiene que estar en la misma red wifi que el Mac, y conocerlo como «Fujilink».",
         "e.occupied": "Otro programa ya está esperando a las cámaras en este Mac, seguramente el PC AutoSave de Fujifilm. Ciérralo y vuelve a intentarlo.",
         "e.unplugged": "La tarjeta o la cámara ya no está conectada al Mac. Vuelve a conectarla.",

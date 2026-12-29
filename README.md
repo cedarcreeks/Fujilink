@@ -50,6 +50,13 @@ It is the fastest way, it needs no Wi-Fi, and the RAF files come too. **Copy new
 does not bring it again. Nothing is written on the card. A film that macOS cannot open, for instance one cut by an empty
 battery, does not appear: look for it on the card with the Finder.
 
+**Where you took them** (*0.3*). If your phone or watch kept the way you went, press **Add places…** and choose its GPX file: the photos that Fujilink has copied
+to that folder get the place where you were when you took each one. In a JPEG it goes in some empty room that the camera leaves in the photo's notes: the length
+of the file, the image and Fujifilm's own notes do not change. For RAF and HEIF it goes in a file beside the photo (`.xmp`), the kind that Lightroom and other
+programs read with a RAW file (not tried yet with any of them).
+Photos that already have a place are not touched, and neither is the camera, which does not need to be connected. It works with the camera's clock and time
+zone: if the clock is wrong, the places will be too.
+
 **If the camera leaves in the middle** (*0.3*: it goes to sleep, the Wi-Fi drops, or the cable comes out), Fujilink waits for it and goes on by itself: the photo that
 was arriving continues where it was, and what you had chosen is still chosen, even if you have taken more photos meanwhile.
 
@@ -61,7 +68,8 @@ was arriving continues where it was, and what you had chosen is still chosen, ev
 
 Written for the **X-T30 II**. Other X and GFX cameras with a button or menu for WIRELESS COMMUNICATION speak the same language,
 with differences that the program detects. Those that pair with the phone over Bluetooth (X100VI, X-T30 III) hide their network and only
-give its password to the phone: not yet.
+give its password to whom they know. From *0.3*, *Cameras that pair by Bluetooth* pairs the Mac with them, asks them to turn it on and tells you
+the network and the password; not tried with a real camera yet.
 
 | camera | JPEG | RAF | film |
 |---|---|---|---|

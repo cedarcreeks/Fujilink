@@ -25,6 +25,9 @@ git ls-files -co --exclude-standard 'Sources/*.swift' | grep -v '^Sources/Fujili
 printf 'Sources/FujilinkKit/Connected.swift:.request%s\n' CloseSession OpenSession ReadData ThumbnailData | diff - "$TMPDIR/asked" || { echo "other things are asked of what is connected"; exit 1; }
 ! git ls-files -co --exclude-standard 'Sources/*.swift' | xargs grep -nE "mountPoint|/Volumes|ICDeleteAfter|ICDownloadOption|PTPCommand|tetheredCapture|NSSelectorFromString|#selector|[.]perform[(]" \
     || { echo "a way round the four requests"; exit 1; }
+# Over Bluetooth, one place writes, and it is asked from one place, after its list.
+[ "$(cat Sources/FujilinkKit/*.swift Sources/FujilinkUI/*.swift | grep -cE "[.]writeValue[(]")" = 1 ] && [ "$(cat Sources/FujilinkKit/*.swift | grep -cE "radio[.]write[(]")" = 1 ] \
+    || { echo "more than one place writes over Bluetooth"; exit 1; }
 python3 scripts/words.py
 python3 scripts/clean.py --test
 "$BIN/FujilinkChecks"
@@ -39,12 +42,12 @@ echo "cli: 24 copied, 24 already there the second time, and the same 24 from a c
 if [ "${1:-}" = "--app" ]; then
     mkdir -p "$ROOT/build/self-test"
     app="$(bash scripts/package.sh 2> "$TMPDIR/package.log" | tail -1)" || { tail -20 "$TMPDIR/package.log"; exit 1; }
-    # the app that people get can do these eight things and no more
+    # the app that people get can do these nine things and no more
     codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -o "$TMPDIR/rights" -
     python3 - "$TMPDIR/rights" <<'PY'
 import json, sys
 s = "com.apple.security."
-want = {s + k: True for k in ("app-sandbox", "network.client", "network.server", "device.usb", "assets.pictures.read-write", "files.user-selected.read-write", "files.bookmarks.app-scope")}
+want = {s + k: True for k in ("app-sandbox", "network.client", "network.server", "device.usb", "device.bluetooth", "assets.pictures.read-write", "files.user-selected.read-write", "files.bookmarks.app-scope")}
 want[s + "temporary-exception.files.home-relative-path.read-write"] = ["/Library/Logs/Fujilink/"]
 got = json.load(open(sys.argv[1]))
 sys.exit(0 if got == want else f"the app's rights are others: {got}")

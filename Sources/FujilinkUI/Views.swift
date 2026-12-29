@@ -1,6 +1,7 @@
 import AppKit
 import FujilinkKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The whole window: how to connect, and once connected, what is on the card.
 public struct LinkView: View {
@@ -30,6 +31,23 @@ struct Guide: View {
     @ObservedObject var model: LinkModel
 
     var body: some View {
+        ScrollViewReader { page in
+            whole
+                // what has just been opened, or has just happened, may be under the edge of the window
+                .onChange(of: model.explainsPairing) { if $0 { go(page, "pairing", .top) } }
+                .onChange(of: model.radio) { if $0 != .quiet { go(page, "pairing", .top) } }
+                .onChange(of: model.explainsSending) { if $0 { go(page, "sending", .top) } }
+                .onChange(of: model.phase) { if case .opening = $0 { go(page, "state", .center) } }
+                .onChange(of: model.problem) { if $0 != nil { go(page, "problem", .center) } }
+        }
+    }
+
+    /// Once what has just opened has its place: until then there is nowhere to go.
+    private func go(_ page: ScrollViewProxy, _ id: String, _ where_: UnitPoint) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { page.scrollTo(id, anchor: where_) }
+    }
+
+    private var whole: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(Tx.t("title")).font(.title2.weight(.semibold))
@@ -57,7 +75,9 @@ struct Guide: View {
                     }
                 }
                 .frame(minHeight: 32)
-                if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                .id("state")
+                if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).id("problem") }
+                if Waker.possible { Pairing(model: model).id("pairing") }
                 DisclosureGroup(Tx.t("bySending"), isExpanded: $model.explainsSending) {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(Tx.t("send.what")).font(.callout).foregroundStyle(.secondary)
@@ -68,6 +88,7 @@ struct Guide: View {
                     }
                     .padding(.top, 10)
                 }
+                .id("sending")
                 Text(Tx.t("noInternet")).font(.callout).foregroundStyle(.secondary)
                 Text(Tx.t("originals")).font(.callout).foregroundStyle(.secondary)
             }
@@ -85,6 +106,56 @@ struct Guide: View {
                 Text(text)
                 if let note { Text(note).font(.callout).foregroundStyle(.secondary) }
             }
+        }
+    }
+}
+
+/// For cameras that hide their Wi-Fi: they are asked for it over Bluetooth, and it is the person who joins it.
+struct Pairing: View {
+    @ObservedObject var model: LinkModel
+
+    var body: some View {
+        DisclosureGroup(Tx.t("byPairing"), isExpanded: $model.explainsPairing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(Tx.t("pair.what")).font(.callout).foregroundStyle(.secondary)
+                switch model.radio {
+                case .quiet:
+                    ForEach(model.paired) { c in
+                        HStack {
+                            Button(String(format: Tx.t("pair.wake"), c.name)) { Task { await model.wake(c) } }.controlSize(.large)
+                            Button(Tx.t("pair.forget")) { model.forget(c) }.buttonStyle(.link)
+                        }
+                    }
+                    Label(Tx.t("pair.warning"), systemImage: "info.circle").font(.callout)
+                    Button(Tx.t("pair.new")) { Task { await model.pair() } }.controlSize(.large)
+                case let .working(s):
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text(Tx.t("s.radio.\(s)")).fontWeight(s == .comparing ? .semibold : .regular)
+                        Button(Tx.t("stop")) { model.stopRadio() }
+                    }
+                case let .on(n):
+                    Text(Tx.t(n.password == nil ? "pair.on.open" : "pair.on"))
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                        GridRow { Text(Tx.t("pair.network")).foregroundStyle(.secondary); copied(n.name) }
+                        if let p = n.password { GridRow { Text(Tx.t("pair.password")).foregroundStyle(.secondary); copied(p) } }
+                    }
+                    HStack {
+                        Button(Tx.t("connect")) { Task { await model.connect() } }.buttonStyle(.borderedProminent).controlSize(.large)
+                        Button(Tx.t("stop")) { model.stopRadio() }
+                    }
+                }
+            }
+            .padding(.top, 10)
+            .disabled(model.phase != .idle)
+        }
+    }
+
+    private func copied(_ s: String) -> some View {
+        HStack {
+            Text(s).font(.body.monospaced()).textSelection(.enabled)
+            Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) } label: { Image(systemName: "doc.on.doc") }
+                .buttonStyle(.borderless).help(Tx.t("pair.copy")).accessibilityLabel(Tx.t("pair.copy"))
         }
     }
 }
@@ -218,6 +289,13 @@ struct BottomBar: View {
                 Text(model.folder.path(percentEncoded: false).replacingOccurrences(of: SessionLog.home, with: "~")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Button(Tx.t("choose")) { choose() }.disabled(model.phase == .copying)
                 Button(Tx.t("show")) { NSWorkspace.shared.open(model.folder) }.disabled(!FileManager.default.fileExists(atPath: model.folder.path))
+                if let p = model.placing {
+                    ProgressView().controlSize(.small)
+                    Text(String(format: Tx.t("places.doing"), p.index, p.of)).monospacedDigit()
+                    Button(Tx.t("stop")) { model.stopPlaces() }
+                } else {
+                    Button(Tx.t("places")) { track() }.help(Tx.t("places.what")).disabled(model.phase == .copying)
+                }
                 Spacer()
                 switch model.phase {
                 case .copying:
@@ -243,6 +321,13 @@ struct BottomBar: View {
             }
         }
         .padding(12)
+    }
+
+    private func track() {
+        let p = NSOpenPanel()
+        (p.canChooseDirectories, p.canChooseFiles, p.message) = (false, true, Tx.t("places.what"))
+        p.allowedContentTypes = [UTType(filenameExtension: "gpx") ?? .xml]
+        if p.runModal() == .OK, let u = p.url { Task { await model.addPlaces(u) } }
     }
 
     private func choose() {
