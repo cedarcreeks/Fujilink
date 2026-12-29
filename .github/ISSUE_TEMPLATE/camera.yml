@@ -1,5 +1,6 @@
 name: A camera, tried
 description: It works with yours, or it does not. Both are useful.
+labels: [camera]
 body:
   - type: input
     id: camera
