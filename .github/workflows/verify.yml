@@ -6,8 +6,9 @@ on:
 permissions: {contents: read}
 jobs:
   verify:
-    runs-on: macos-15
-    timeout-minutes: 15
+    # an Intel one: on 28 and 29 December 2026 GitHub had no Apple Silicon machine free for five runs out of seven
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: {persist-credentials: false}

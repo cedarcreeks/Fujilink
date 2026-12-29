@@ -14,7 +14,10 @@ private func at(_ s: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_798_0
 private func asTheCamera(_ photo: [UInt8], little: Bool = true, zone: String? = "+01:00", gps: [UInt8]? = nil, odd: Bool = false, wrong: Int? = nil, free: Int = 3000) -> [UInt8] {
     func n(_ v: Int, _ k: Int) -> [UInt8] { let b = (0..<k).map { UInt8(truncatingIfNeeded: v >> (8 * $0)) }; return little ? b : b.reversed() }
     func line(_ t: Int, _ kind: Int, _ c: Int, _ v: [UInt8]) -> [UInt8] { n(t, 2) + n(kind, 2) + n(c, 4) + v + [UInt8](repeating: 0, count: 4 - v.count) }
-    let time = Array("2026:12:22 17:14:29".utf8) + [0], maker = (0..<300).map { UInt8($0 * 7 & 255) }, mini = (0..<(odd ? 401 : 400)).map { UInt8($0 * 13 & 255) }
+    // with their types written: Swift 6.1, GitHub's, gives up on working them out
+    let time: [UInt8] = Array("2026:12:22 17:14:29".utf8) + [0]
+    let maker: [UInt8] = (0..<300).map { (i: Int) -> UInt8 in UInt8(i * 7 & 255) }
+    let mini: [UInt8] = (0..<(odd ? 401 : 400)).map { (i: Int) -> UInt8 in UInt8(i * 13 & 255) }
     // the directories go first, then what does not fit in their lines
     let k0 = gps == nil ? 3 : 4, k1 = zone == nil ? 2 : 3
     let exif = 8 + 6 + 12 * k0, second = exif + 6 + 12 * k1, extra = second + 6 + 24 + (gps?.count ?? 0)
@@ -26,10 +29,16 @@ private func asTheCamera(_ photo: [UInt8], little: Bool = true, zone: String? = 
     t += n(k1, 2) + line(0x9003, 2, 20, n(times, 4)) + (zone == nil ? [] : line(0x9011, 2, 7, n(zones, 4))) + line(0x927C, 7, maker.count, n(makers, 4)) + n(0, 4)
     t += n(2, 2) + line(0x201, 4, 1, n(minis, 4)) + line(0x202, 4, 1, n(mini.count, 4)) + n(0, 4) + (gps ?? [])
     t += time + Array((zone ?? "").utf8) + [UInt8](repeating: 0, count: 8 - (zone?.count ?? 0)) + maker + mini
-    var room = (0..<free).map { UInt8($0 / 2 % 128 + $0 % 2 * 128) }
+    var room: [UInt8] = (0..<free).map { (i: Int) -> UInt8 in
+        let pair = i / 2 % 128, half = i % 2 * 128
+        return UInt8(pair + half)
+    }
     if let w = wrong { room[w] ^= 1 }
     t += room
-    return [0xFF, 0xD8, 0xFF, 0xE1, UInt8((t.count + 8) >> 8), UInt8((t.count + 8) & 255)] + Array("Exif".utf8) + [0, 0] + t + photo.dropFirst(2)
+    let long = t.count + 8
+    var all: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1, UInt8(long >> 8), UInt8(long & 255)]
+    all += Array("Exif".utf8) + [0, 0]
+    return all + t + photo.dropFirst(2)
 }
 
 func locatingCore() {
