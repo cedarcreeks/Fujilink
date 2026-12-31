@@ -29,7 +29,8 @@ if any other appears in the code, and a mounted card is compared byte by byte be
   Fujilink listens only while you have asked it to wait for one, answers only what has the shape of a camera's call and comes from the same
   network, and with three fixed texts.
 
-**You.** No account, no internet, no statistics, no updates by itself: it talks to one address, the camera's, and by cable to none. The log stays on the
+**You.** No account, no internet, no statistics, no updates by itself: it talks to one address, the camera's, and by cable to none. The list of the last card (names, dates and sizes, no pictures) stays in the Mac's
+caches, so that the camera need not tell of it again. The log stays on the
 Mac, and does not carry the camera's serial number or identifier, nor your user name. It does carry the names, dates and sizes of
 the files, and the camera's model.
 
