@@ -36,7 +36,8 @@ struct CardFile: Equatable, Sendable {
 /// waits for its answer, and throws `LinkError.unplugged` if there is nobody to give it any more.
 protocol CardDevice: AnyObject, Sendable {
     var name: String { get }
-    func list(_ stop: Stop) throws -> [CardFile]
+    /// `progress`: of a hundred, now and then.
+    func list(_ stop: Stop, progress: (Int) -> Void) throws -> [CardFile]
     /// A small image, with how the camera was held in EXIF's numbers.
     func thumbnail(_ n: Int, _ stop: Stop) throws -> (data: Data?, orientation: Int)
     func bytes(_ n: Int, from: Int, count: Int, _ stop: Stop) throws -> Data
@@ -66,7 +67,7 @@ public final class CardSession: PhotoSource, @unchecked Sendable {
     public func open(progress: (CameraSession.Step) -> Void) throws {
         progress(.openingGallery)
         do {
-            let all = try device.list(stop)
+            let all = try device.list(stop) { progress(.listing($0)) }
             func stem(_ n: Int) -> String { (all[n].name as NSString).deletingPathExtension }
             places = all.indices.filter { all[$0].size > 0 && !all[$0].name.hasPrefix(".") && Self.kinds.contains((all[$0].name as NSString).pathExtension.uppercased()) }
                 .sorted { a, b in
@@ -76,7 +77,10 @@ public final class CardSession: PhotoSource, @unchecked Sendable {
                 }
             handles = places.indices.map { UInt32($0 + 1) }
             items = zip(handles, places).map { Item(handle: $0, file: all[$1]) }
-            log.write("connected to the Mac: \(items.count) files, and \(all.count - items.count) of other kinds or empty")
+            let shown = Set(places), rest = all.indices.filter { !shown.contains($0) }
+            let kinds = Dictionary(grouping: rest) { (all[$0].size > 0 ? "" : "empty ") + String((all[$0].name as NSString).pathExtension.uppercased().prefix(5)) }
+            log.write("connected to the Mac: \(items.count) files, and \(rest.count) of other kinds or empty"
+                + (rest.isEmpty ? "" : ": " + kinds.map { "\($0.value.count) «\($0.key)»" }.sorted().prefix(10).joined(separator: ", ")))
             progress(.ready)
         } catch {
             close()
@@ -92,8 +96,9 @@ public final class CardSession: PhotoSource, @unchecked Sendable {
     }
 
     public func glance(_ handle: UInt32) throws -> (item: Item, thumbnail: Data?) {
-        let i = try info(handle), t = try device.thumbnail(places[Int(handle) - 1], stop)
-        items[Int(handle) - 1] = i.held(t.orientation)
+        let i = try info(handle), n = places[Int(handle) - 1], inside = try look(i, n)
+        let t = try inside?.miniature.map { ($0, inside?.orientation ?? 1) } ?? device.thumbnail(n, stop)
+        items[Int(handle) - 1] = i.held(t.orientation, inside)
         return (items[Int(handle) - 1], t.data.flatMap { FileCheck.isSmall($0) ? $0 : nil })
     }
 
@@ -112,6 +117,13 @@ public final class CardSession: PhotoSource, @unchecked Sendable {
             done += b.count
             progress(done, size)
         }
+    }
+
+    /// The RAF files and the films, inside; nil if there is nothing to see there or it cannot be read.
+    private func look(_ i: Item, _ n: Int) throws -> Inside? {
+        guard i.kind == .raw || i.kind == .film else { return nil }
+        let p = Inside.Pages(size: i.size ?? 0) { [device, stop] in try device.bytes(n, from: $0, count: $1, stop) }
+        do { return try i.kind == .raw ? Inside.raf(p) : Inside.film(p) } catch is CopyError { return nil }
     }
 
     public func stillHere() throws { if !device.isThere() { throw LinkError.unplugged } }

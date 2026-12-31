@@ -184,6 +184,25 @@ func cable() async {
         await byCable.disconnect()
         cam.shutDown()
     }
+    // A film's time is its beginning over Wi-Fi and its end on the card: it is one with the same length, and another with one byte more
+    for (apart, extra, same) in [(8.0, 0, true), (1800, 0, true), (8, 1, false), (172_800, 0, false)] {
+        for wifiFirst in [true, false] {
+            let bytes = SampleCard.film((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 5) }), other = SampleCard.film((0..<200_000 + extra).map { UInt8(truncatingIfNeeded: $0 &* 5) })
+            let out = DateFormatter()
+            (out.locale, out.timeZone, out.dateFormat) = (Locale(identifier: "en_US_POSIX"), TimeZone(identifier: "UTC"), "yyyyMMdd'T'HHmmss")
+            let end = out.string(from: Item.date("20261201T100001")!.addingTimeInterval(apart))
+            let m = model([SimulatedCard([file("DSCF0001.MOV", end, other)])]), cam = SimulatedCamera(files: [1: file("DSCF0001.MOV", "20261201T100001", bytes)])!
+            (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", cam.port, 0, 0.01)
+            for wifi in [wifiFirst, !wifiFirst] {
+                if wifi { await m.connect() } else { await m.connect(.cable(here)) }
+                _ = await until(10) { m.listed }
+                await m.copy(m.rows.map(\.id))
+                await m.disconnect()
+            }
+            check(contents(m.folder).count == (same ? 1 : 2), "a film \(apart) s apart, \(extra) bytes longer, \(wifiFirst ? "Wi-Fi" : "card") first: \(contents(m.folder).keys.sorted())")
+            cam.shutDown()
+        }
+    }
     // and another photo with its name is not: the numbers begin again every 9999
     do {
         let old = file("DSCF0001.JPG", "20250101T100000", photo), new = file("DSCF0001.JPG", "20261201T100000", SampleCard.jpeg(900, 600, hue: 0.9)), m = model([SimulatedCard([old, new])])

@@ -17,6 +17,11 @@ public enum Tx {
         (language(in: d) == .es ? es : en)[key] ?? en[key] ?? key
     }
 
+    static func step(_ s: CameraSession.Step) -> String {
+        if case let .listing(n) = s { return n == 0 ? t("s.listing") : String(format: t("s.listing.n"), n) }
+        return t("s.\(s)")
+    }
+
     /// What went wrong, in words that say what to do next.
     public static func say(_ e: Error, in d: UserDefaults = .standard) -> String {
         func f(_ k: String, _ a: CVarArg...) -> String { String(format: t(k, in: d), arguments: a) }
@@ -89,10 +94,11 @@ public enum Tx {
         "connect": "Connect", "disconnect": "Disconnect", "stop": "Stop", "network.yes": "The Mac seems to be on a camera's network.",
         "network.no": "The Mac is not on a camera's network yet.",
         "s.connecting": "Looking for the camera…", "s.greeting": "Introducing ourselves…",
-        "s.waitingForOK": "Press OK on the camera to accept “Fujilink”.", "s.openingGallery": "Opening the camera's gallery…", "s.ready": "Ready",
+        "s.waitingForOK": "Press OK on the camera to accept “Fujilink”.", "s.openingGallery": "Opening the camera's gallery…",
+        "s.listing": "macOS is reading the list, file by file. The first time after plugging the camera in, a thousand take half a minute.", "s.listing.n": "macOS is reading the list: %d %%", "s.ready": "Ready",
         "s.closing": "Saying goodbye to the camera…",
         "s.returning": "The camera has gone. If it is asleep, wake it and enter WIRELESS COMMUNICATION; the Mac has to be on its network. Fujilink goes on by itself.",
-        "folder": "Copy to", "choose": "Choose…", "copy": "Copy %d", "copyNew": "Copy new", "selectAll": "Select all", "selectNone": "Select none",
+        "folder": "Copy to", "choose": "Choose…", "copy": "Copy %d", "copy.unseen": " (%d hidden)", "copyNew": "Copy new", "selectAll": "Select all", "selectNone": "Select none",
         "see": "Show:", "films": "Films",
         "kept": "%d more that the camera does not give over Wi-Fi, usually RAF: for them, a cable or a card reader.",
         "copying": "Copying %d of %d: %@", "listing": "Reading the list: %d of %d", "show": "Show in Finder",
@@ -167,10 +173,11 @@ public enum Tx {
         "connect": "Conectar", "disconnect": "Desconectar", "stop": "Parar", "network.yes": "El Mac parece estar en la red de una cámara.",
         "network.no": "El Mac todavía no está en la red de una cámara.",
         "s.connecting": "Buscando la cámara…", "s.greeting": "Presentándose…",
-        "s.waitingForOK": "Pulsa OK en la cámara para aceptar «Fujilink».", "s.openingGallery": "Abriendo la galería de la cámara…", "s.ready": "Listo",
+        "s.waitingForOK": "Pulsa OK en la cámara para aceptar «Fujilink».", "s.openingGallery": "Abriendo la galería de la cámara…",
+        "s.listing": "macOS está leyendo la lista, archivo por archivo. La primera vez tras enchufar la cámara, unos mil tardan medio minuto.", "s.listing.n": "macOS está leyendo la lista: %d %%", "s.ready": "Listo",
         "s.closing": "Despidiéndose de la cámara…",
         "s.returning": "La cámara se ha ido. Si se ha dormido, despiértala y entra en COMUNICACIÓN INALÁMBRICA; el Mac tiene que estar en su red. Fujilink sigue solo.",
-        "folder": "Copiar a", "choose": "Elegir…", "copy": "Copiar %d", "copyNew": "Copiar lo nuevo", "selectAll": "Elegir todo", "selectNone": "Quitar la selección",
+        "folder": "Copiar a", "choose": "Elegir…", "copy": "Copiar %d", "copy.unseen": " (%d sin ver)", "copyNew": "Copiar lo nuevo", "selectAll": "Elegir todo", "selectNone": "Quitar la selección",
         "see": "Ver:", "films": "Vídeos",
         "kept": "%d más que la cámara no da por wifi, normalmente RAF: para ellos, cable o lector de tarjetas.",
         "copying": "Copiando %d de %d: %@", "listing": "Leyendo la lista: %d de %d", "show": "Ver en el Finder",

@@ -125,16 +125,16 @@ public final class LinkModel: ObservableObject {
     /// with a kind hidden it waits until it is known, or a few films would come among hundreds of empty places.
     public var shown: [Row] { hidden.isEmpty ? rows : rows.filter { $0.item.map { !hidden.contains($0.kind) } ?? false } }
     public func count(_ k: Item.Kind) -> Int { rows.reduce(0) { $0 + ($1.item?.kind == k ? 1 : 0) } }
-    /// What is hidden is not chosen either: nothing is copied without being seen.
-    public func show(_ k: Item.Kind, _ on: Bool) {
-        if on { hidden.remove(k) } else {
-            hidden.insert(k)
-            selection.subtract(rows.filter { $0.item?.kind == k }.map(\.id))
-        }
-    }
+    /// What was chosen stays chosen while it is hidden: the kinds are for finding one's way, and the button says how many of those that
+    /// it is going to copy are not seen.
+    public func show(_ k: Item.Kind, _ on: Bool) { if on { hidden.remove(k) } else { hidden.insert(k) } }
+    public var chosenUnseen: Int { hidden.isEmpty ? 0 : rows.reduce(0) { $0 + (selection.contains($1.id) && $1.item.map { hidden.contains($0.kind) } ?? true ? 1 : 0) } }
+    /// Whether any of what is seen is chosen: «Select all» and «Select none» go by it, and touch nothing that is hidden.
+    public var chosenSeen: Bool { shown.contains { selection.contains($0.id) } }
     /// With a kind hidden, not until the whole card is known: it would choose files of that kind.
     public var canChooseAll: Bool { hidden.isEmpty || listed }
-    public func chooseAll() { if canChooseAll { selection = Set(shown.map(\.id)) } }
+    public func chooseAll() { if canChooseAll { selection.formUnion(shown.map(\.id)) } }
+    public func chooseNone() { selection.subtract(shown.map(\.id)) }
 
     public func lookAtNetwork() { let m = Network.mayBeOnCamera; if m != mayBeOnCamera { mayBeOnCamera = m } }
     /// From now on, `connected` says what there is.
@@ -312,7 +312,7 @@ public final class LinkModel: ObservableObject {
         }
         if let k = remembered.firstIndex(where: g.item.isSame) {
             remembered.remove(at: k)
-            if !hidden.contains(g.item.kind) { selection.insert(h) }
+            selection.insert(h)
         }
         var r = rows[i]
         r.asked = true

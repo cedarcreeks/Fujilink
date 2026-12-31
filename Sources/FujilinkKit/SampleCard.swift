@@ -46,9 +46,12 @@ public enum SampleCard {
         return b + preview + [UInt8](repeating: 9, count: notes) + sensor
     }
 
-    public static func film(_ data: [UInt8]) -> [UInt8] {
-        func box(_ k: String, _ d: [UInt8]) -> [UInt8] { [24, 16, 8, 0].map { UInt8((d.count + 8) >> $0 & 0xFF) } + Array(k.utf8) + d }
-        return box("ftyp", Array("qt  ".utf8)) + box("mdat", data) + box("moov", [UInt8](repeating: 3, count: 300))
+    /// It says that it lasts 12.48 s, and has a miniature where Fujifilm puts it.
+    public static func film(_ data: [UInt8], miniature: [UInt8] = []) -> [UInt8] {
+        func be(_ v: Int) -> [UInt8] { [24, 16, 8, 0].map { UInt8(v >> $0 & 0xFF) } }
+        func box(_ k: String, _ d: [UInt8]) -> [UInt8] { be(d.count + 8) + Array(k.utf8) + d }
+        let head = box("mvhd", [UInt8](repeating: 0, count: 12) + be(30_000) + be(374_374) + [UInt8](repeating: 0, count: 80))
+        return box("ftyp", Array("qt  ".utf8)) + box("mdat", data) + box("moov", head + box("udta", box("MVTG", be(0) + miniature)))
     }
 
     public static func files(_ count: Int = 24) -> [UInt32: SimulatedCamera.File] {
@@ -60,7 +63,7 @@ public enum SampleCard {
             var name = String(format: "DSCF%04d.JPG", 8900 + n), data = photo
             let noise = { (k: Int) in (0..<k).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ n) } }
             if n % 8 == 3 { (name, data) = (String(format: "DSCF%04d.RAF", 8900 + n), raf(preview: jpeg(300, 200, hue: hue), sensor: noise(6_000_000))) }
-            if n == 6 { (name, data) = (String(format: "DSCF%04d.MOV", 8900 + n), film(noise(9_000_000))) }
+            if n == 6 { (name, data) = (String(format: "DSCF%04d.MOV", 8900 + n), film(noise(9_000_000), miniature: mini)) }
             // the newest is number 1, as on an X-T30 II
             out[UInt32(count + 1 - n)] = .init(name: name, date: day, data: data, thumbnail: mini, width: 1200, height: 800, orientation: upright ? 8 : 1)
         }

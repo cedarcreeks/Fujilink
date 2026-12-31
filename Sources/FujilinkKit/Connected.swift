@@ -83,7 +83,7 @@ final class ImageCaptureCard: NSObject, CardDevice, ICCameraDeviceDelegate, @unc
     let name: String
     private let device: ICCameraDevice
     private let lock = NSLock()
-    private var gone = false, files: [ICCameraFile] = [], catalogue: Reply<Void>?
+    private var gone = false, files: [ICCameraFile] = [], catalogue: Reply<Void>?, done = 0
 
     init(_ device: ICCameraDevice) { (self.device, name) = (device, device.name ?? "USB") }
 
@@ -94,17 +94,31 @@ final class ImageCaptureCard: NSObject, CardDevice, ICCameraDeviceDelegate, @unc
         if stop.isSet { throw LinkError.cancelled }
     }
 
-    func list(_ stop: Stop) throws -> [CardFile] {
+    /// ImageCaptureCore's `ICEnumerationPrioritizeSpeed`, which its headers do not have. A macOS that did not know it would take its time, as before.
+    private static let quick = ICSessionOptions(rawValue: "ICEnumerationPrioritizeSpeed")
+
+    func list(_ stop: Stop, progress: (Int) -> Void) throws -> [CardFile] {
         // one that has just been closed takes a moment
         let free = Reply<Void>()
         func look() { if device.hasOpenSession { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { look() } } else { free.give(.success(())) } }
         onMain(look)
         try free.wait(10, "closing the card") { try giveUp(stop) }
         let all = Reply<Void>()
-        locked { catalogue = all }
-        onMain { self.device.delegate = self; self.device.requestOpenSession() }
-        // some thousands of files on a slow card
-        try all.wait(300, "the list of the card") { try giveUp(stop) }
+        locked { (catalogue, done) = (all, 0) }
+        var said = 0
+        progress(said)
+        // With `quick`, macOS does not read the beginning of every photo before telling of it. With an X-T30 II on its cable and 1,268
+        // files, the list went from 28 s to less than one; what it leaves out comes with each miniature.
+        onMain {
+            self.device.delegate = self
+            self.device.requestOpenSession(options: [Self.quick: true]) { e in if let e { all.give(.failure(LinkError.unreadable(e.localizedDescription))) } }
+        }
+        // the first time after plugging it in, the camera itself takes half a minute to tell of them
+        try all.wait(300, "the list of the card") {
+            try giveUp(stop)
+            let now = locked { done }
+            if now > said { said = now; progress(now) }
+        }
         let found = Reply<[CardFile]>()
         onMain {
             let files = (self.device.mediaFiles ?? []).compactMap { $0 as? ICCameraFile }
@@ -150,7 +164,7 @@ final class ImageCaptureCard: NSObject, CardDevice, ICCameraDeviceDelegate, @unc
     func device(_ device: ICDevice, didOpenSessionWithError error: Error?) { if let error { locked { catalogue }?.give(.failure(LinkError.unreadable(error.localizedDescription))) } }
     func device(_ device: ICDevice, didCloseSessionWithError error: Error?) {}
     func deviceDidBecomeReady(withCompleteContentCatalog device: ICCameraDevice) { locked { catalogue }?.give(.success(())) }
-    func cameraDevice(_ camera: ICCameraDevice, didAdd items: [ICCameraItem]) {}
+    func cameraDevice(_ camera: ICCameraDevice, didAdd items: [ICCameraItem]) { let n = Int(camera.contentCatalogPercentCompleted); locked { done = min(n, 100) } }
     func cameraDevice(_ camera: ICCameraDevice, didRemove items: [ICCameraItem]) {}
     func cameraDevice(_ camera: ICCameraDevice, didReceiveThumbnail thumbnail: CGImage?, for item: ICCameraItem, error: Error?) {}
     func cameraDevice(_ camera: ICCameraDevice, didReceiveMetadata metadata: [AnyHashable: Any]?, for item: ICCameraItem, error: Error?) {}
@@ -179,8 +193,9 @@ final class SimulatedCard: CardDevice, @unchecked Sendable {
     func isThere() -> Bool { locked { leavesAfter.map { given < $0 } ?? true } }
     private func there() throws { if !(leavesAfter.map { given < $0 } ?? true) { throw LinkError.unplugged } }
 
-    func list(_ stop: Stop) throws -> [CardFile] {
-        try locked {
+    func list(_ stop: Stop, progress: (Int) -> Void) throws -> [CardFile] {
+        progress(50)
+        return try locked {
             try there()
             return files.map { CardFile(name: $0.name, size: $0.data.count, date: Item.date($0.date), pixels: ($0.width, $0.height)) }
         }

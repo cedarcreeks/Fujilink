@@ -7,7 +7,7 @@ public enum Miniature {
     /// around photos of another shape: the bars go, and it is turned the way that the photo's details say.
     public static func upright(_ d: Data, of item: Item) -> CGImage? {
         guard let s = CGImageSourceCreateWithData(d as CFData, nil), var i = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
-        let (w, h) = (Double(i.width), Double(i.height)), shape = Double(item.pixels.width) / Double(max(1, item.pixels.height))
+        let (w, h) = (Double(i.width), Double(i.height)), shape = item.shape ?? Double(item.pixels.width) / Double(max(1, item.pixels.height))
         if shape > 0.2, shape < 5, w > h {
             let (cw, ch) = (min(w, (h * shape).rounded()), min(h, (w / shape).rounded()))
             i = i.cropping(to: CGRect(x: ((w - cw) / 2).rounded(), y: ((h - ch) / 2).rounded(), width: cw, height: ch)) ?? i

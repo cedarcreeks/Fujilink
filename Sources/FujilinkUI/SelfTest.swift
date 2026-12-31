@@ -87,23 +87,26 @@ public enum SelfTest {
         let dates = m.rows.compactMap { $0.item?.taken }
         step("newest first", dates.count == 24 && dates == dates.sorted(by: >) && m.rows.first?.id == 1)
 
-        // by kind: what is hidden is neither seen, nor chosen, nor new
+        // by kind: what is hidden is neither seen nor new; what was chosen stays so, and is counted apart
         let films = m.rows.filter { $0.item?.kind == .film }.map(\.id), raws = m.rows.filter { $0.item?.kind == .raw }.map(\.id)
         m.chooseAll()
         let every = m.selection.count
         m.show(.jpeg, false)
-        let left1 = Set(m.shown.map(\.id)), chosen1 = m.selection
+        let left1 = Set(m.shown.map(\.id)), chosen1 = m.selection, unseen1 = m.chosenUnseen
         m.folder = usual
         await picture("4b_without_jpeg")
         m.folder = copies
         m.show(.film, false)
+        // «Select none» and «Select all» are of what is seen
+        m.chooseNone()
+        let kept = m.selection.count, none = m.chosenSeen
         m.selection = []
         m.chooseAll()
         let chosen2 = m.selection, new2 = Set(m.newOnes)
         for k in Item.Kind.allCases { m.show(k, true) }
         step("shows and hides by kind", every == 24 && films.count == 1 && raws.count == 3 && m.count(.jpeg) == 20
-             && left1 == Set(films + raws) && chosen1 == left1 && chosen2 == Set(raws) && new2 == Set(raws) && m.shown.count == 24,
-             ["all": every, "without JPEG": left1.count, "still chosen": chosen1.count, "only RAF": chosen2.count, "new": new2.count, "again": m.shown.count])
+             && left1 == Set(films + raws) && chosen1.count == 24 && unseen1 == 20 && kept == 21 && !none && m.chosenUnseen == 0 && chosen2 == Set(raws) && new2 == Set(raws) && m.shown.count == 24,
+             ["all": every, "without JPEG": left1.count, "still chosen": chosen1.count, "of them hidden": unseen1, "after none": kept, "only RAF": chosen2.count, "new": new2.count, "again": m.shown.count])
 
         // some, chosen by hand
         m.selection = Set(m.rows.prefix(5).map(\.id))
@@ -320,7 +323,13 @@ public enum SelfTest {
             await picture("10_a_card")
             if let c = m.connected.first(where: { $0.name == card }) { await m.connect(.cable(c)) }
             let whole = await until(20) { !m.rows.isEmpty && m.rows.allSatisfy { $0.thumbnail != nil || $0.item?.kind == .raw } }
-            step("sees a card and lists it", seen && whole && m.rows.count == 24 && m.count(.raw) == 3 && m.kept == 0, ["seen": seen, "rows": m.rows.count, "said": m.problem ?? ""])
+            // the card's film is one that macOS made, of ten frames in a second
+            let film = m.rows.first { $0.item?.kind == .film }
+            step("sees a card and lists it", seen && whole && m.rows.count == 24 && m.count(.raw) == 3 && m.kept == 0 && film?.item?.lasts == "0:01" && film?.thumbnail != nil,
+                 ["seen": seen, "rows": m.rows.count, "film": film?.item?.lasts ?? "no length", "said": m.problem ?? ""])
+            for k in [Item.Kind.jpeg, .raw] { m.show(k, false) }
+            await picture("10b_how_long_it_lasts")
+            for k in Item.Kind.allCases { m.show(k, true) }
             arrived = []
             await m.copy(m.newOnes)
             let good = SampleCard.files(24).values.filter { !$0.name.hasSuffix("MOV") }

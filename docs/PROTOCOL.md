@@ -112,10 +112,20 @@ card, and what has Fujifilm's USB number (04CB).
   is known for the same the other way when its name and length are the same and the two moments are apart whole quarters of an hour, up to
   a day, give or take two seconds. Between two copies that came over Wi-Fi, only the same second will do.
 - Taken out in the middle, Fujilink waits for it as for a camera that leaves the Wi-Fi, with the same three questions when it is back.
+  A film is an exception: over Wi-Fi the camera says when it began, and the card has when it ended (8 s apart, for one of 7 s). With the
+  same name and length, the same day is enough.
 - macOS does not tell of films that it cannot open.
+- It gives no miniature of a RAF (it says that the one inside, of 160 × 120, is not of the size that was asked for) nor of a film, and it does not say how
+  long a film lasts. Fujilink reads both from the file ([Inside.swift](../Sources/FujilinkKit/Inside.swift)): 74 kB of a RAF, for the details of its
+  preview; 35 kB of a film, for `mvhd` and for the miniature in Fujifilm's box, `moov/udta/MVTG`.
 
-This has been tried with a made-up card that macOS mounts and tells of as any other (`scripts/card_test.sh`), from the terminal, and not yet with a
-camera on its cable.
+This is tried with a made-up card that macOS mounts and tells of as any other (`scripts/card_test.sh`), from the terminal, and it was tried on
+31 December 2026 with an X-T30 II on its cable and 1,268 files: 859 JPEG, 31 RAF, 14 films and 364 that macOS gives without a length.
+
+- The first list took 61 s: 33 in which the camera tells macOS of its files, one by one, and 28 in which macOS reads the first half megabyte of
+  every photo. The first part happens once after plugging it in; later it takes less than a second. The second is not needed, and macOS leaves it out when the
+  session is opened with `ICEnumerationPrioritizeSpeed`, a name that the framework exports and its headers do not mention: the list then took 0.8 s.
+- Photos, films and a RAF came at 21 to 25 MB/s. One of the films had come over Wi-Fi at 2.5 MB/s, and the two copies are the same, byte for byte.
 
 ## What a real camera said
 

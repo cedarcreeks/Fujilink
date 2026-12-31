@@ -33,7 +33,7 @@ struct Rng {
     mutating func bytes(_ n: Int) -> [UInt8] { (0..<n).map { _ in UInt8(truncatingIfNeeded: next()) } }
 }
 
-/// With `--only returning`, `cable`, `sending`, `pairing` or `places`, that part; with `--only core`, all but what goes through the window; without it, everything.
+/// With `--only returning`, `cable`, `inside`, `sending`, `pairing` or `places`, that part; with `--only core`, all but what goes through the window; without it, everything.
 let only = CommandLine.arguments.firstIndex(of: "--only").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
 /// The window's model lives in the main thread, which is this one.
 func inTheWindow(_ body: @escaping @MainActor () async -> Void) {
@@ -98,6 +98,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--picture"), let f = CommandLin
 }
 if only == "returning" { inTheWindow(returning); finish() }
 if only == "cable" { inTheWindow(cable); finish() }
+if only == "inside" { inTheWindow(inside); finish() }
 if only == "places" { locatingCore(); inTheWindow(locating); finish() }
 if only == "pairing" { pairingCore(); inTheWindow(pairing); finish() }
 if only == "sending" { sendingCore(); inTheWindow(sending); finish() }
@@ -720,7 +721,7 @@ do {
 sendingCore()
 pairingCore()
 locatingCore()
-if only != "core" { inTheWindow(pairing); inTheWindow(locating); inTheWindow(returning); inTheWindow(cable); inTheWindow(sending) }
+if only != "core" { inTheWindow(pairing); inTheWindow(locating); inTheWindow(returning); inTheWindow(cable); inTheWindow(inside); inTheWindow(sending) }
 
 // MARK: - Words
 

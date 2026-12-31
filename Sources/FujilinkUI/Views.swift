@@ -67,7 +67,7 @@ struct Guide: View {
                             .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
                     case let .opening(s):
                         ProgressView().controlSize(.small)
-                        Text(Tx.t("s.\(s)")).fontWeight([.waitingForOK, .registered].contains(s) ? .semibold : .regular)
+                        Text(Tx.step(s)).monospacedDigit().fontWeight([.waitingForOK, .registered].contains(s) ? .semibold : .regular)
                         Button(Tx.t("stop")) { model.stop() }
                     default:
                         ProgressView().controlSize(.small)
@@ -186,10 +186,8 @@ struct Gallery: View {
                 Text(model.camera).font(.headline)
                 Text(String(format: Tx.t("photos"), model.rows.count)).foregroundStyle(.secondary)
                 Spacer()
-                Button(Tx.t(model.selection.isEmpty ? "selectAll" : "selectNone")) {
-                    if model.selection.isEmpty { model.chooseAll() } else { model.selection = [] }
-                }
-                .disabled(model.phase != .ready || model.selection.isEmpty && !model.canChooseAll)
+                Button(Tx.t(model.chosenSeen ? "selectNone" : "selectAll")) { if model.chosenSeen { model.chooseNone() } else { model.chooseAll() } }
+                    .disabled(model.phase != .ready || !model.chosenSeen && !model.canChooseAll)
                 if model.phase == .idle {
                     Button(Tx.t("connect")) { Task { await model.connect(model.route) } }
                 } else {
@@ -222,7 +220,7 @@ struct Gallery: View {
     }
 }
 
-/// Which kinds of file are seen. What is hidden is not chosen, nor copied with «Copy new».
+/// Which kinds of file are seen. What is hidden is not copied with «Copy new»; what had been chosen by hand is, and the button says so.
 struct Kinds: View {
     @ObservedObject var model: LinkModel
 
@@ -243,6 +241,19 @@ struct Kinds: View {
     }
 }
 
+private struct Tight: LabelStyle {
+    func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 3) { c.icon.imageScale(.small); c.title } }
+}
+
+extension Item {
+    /// How long a film lasts, as «0:07» or «1:02:03». Never «0:00»: what is not known is not shown.
+    var lasts: String? {
+        guard kind == .film, let seconds, seconds > 0, seconds < 360_000 else { return nil }
+        let s = max(1, Int(seconds.rounded()))
+        return s < 3600 ? String(format: "%d:%02d", s / 60, s % 60) : String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+    }
+}
+
 struct Cell: View {
     let row: LinkModel.Row
     let chosen: Bool
@@ -254,9 +265,15 @@ struct Cell: View {
             Color.clear.aspectRatio(1, contentMode: .fit).overlay(alignment: .bottom) {
                 Rectangle().fill(Color(nsColor: .underPageBackgroundColor))
                     .overlay {
-                        if let t = row.thumbnail { Image(nsImage: t).resizable() } else { Image(systemName: "photo").foregroundStyle(.tertiary) }
+                        if let t = row.thumbnail { Image(nsImage: t).resizable() } else { Image(systemName: row.item?.kind == .film ? "film" : "photo").foregroundStyle(.tertiary) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(alignment: .bottomLeading) {
+                        if let t = row.item?.lasts {
+                            Label(t, systemImage: "play.fill").labelStyle(Tight()).font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 2).background(.black.opacity(0.65), in: Capsule()).padding(4)
+                        }
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         if row.already { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).padding(5) }
                     }
@@ -267,7 +284,7 @@ struct Cell: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name + (row.already ? ", " + Tx.t("already") : ""))
+        .accessibilityLabel(name + (row.item?.lasts.map { ", " + $0 } ?? "") + (row.already ? ", " + Tx.t("already") : ""))
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
         .help(row.already ? Tx.t("already") : name)
     }
@@ -313,7 +330,7 @@ struct BottomBar: View {
                         Text(String(format: Tx.t("listing"), model.told, model.rows.count)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     Button(Tx.t("copyNew")) { Task { await model.copy(model.newOnes) } }.disabled(!model.listed || model.newOnes.isEmpty)
-                    Button(String(format: Tx.t("copy"), model.selection.count)) {
+                    Button(String(format: Tx.t("copy"), model.selection.count) + (model.chosenUnseen > 0 ? String(format: Tx.t("copy.unseen"), model.chosenUnseen) : "")) {
                         Task { await model.copy(model.rows.map(\.id).filter(model.selection.contains)) }
                     }
                     .buttonStyle(.borderedProminent).disabled(model.selection.isEmpty)

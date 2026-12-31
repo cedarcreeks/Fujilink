@@ -13,10 +13,14 @@ public struct Item: Equatable, Sendable, Identifiable {
     public let pixels: (width: UInt32, height: UInt32)
     /// How the camera was held, with EXIF's numbers: 1 lying down, 6 and 8 on its sides, 3 upside down.
     public let orientation: Int
+    /// How long a film lasts, when it has been looked at inside.
+    public internal(set) var seconds: Double?
+    /// Width over height as the file itself says, for a miniature with black bars whose photo has no known size.
+    public internal(set) var shape: Double?
 
     public static func == (a: Item, b: Item) -> Bool {
         a.handle == b.handle && a.name == b.name && a.size == b.size && a.taken == b.taken && a.pixels == b.pixels
-            && a.orientation == b.orientation
+            && a.orientation == b.orientation && a.seconds == b.seconds
     }
 
     /// Whether it is the same photo, seen at two moments: its number may have changed, and its length and how it was held be known
@@ -54,8 +58,10 @@ public struct Item: Equatable, Sendable, Identifiable {
     init(handle: UInt32, file f: CardFile, orientation: Int = 1) {
         (self.handle, name, size, taken, pixels, self.orientation, fromCard) = (handle, Self.safeName(f.name, handle: handle), f.size, f.date, f.pixels, orientation, true)
     }
-    func held(_ way: Int) -> Item {
-        Item(handle: handle, file: CardFile(name: name, size: size ?? 0, date: taken, pixels: pixels), orientation: (1...8).contains(way) ? way : 1)
+    func held(_ way: Int, _ inside: Inside?) -> Item {
+        var i = Item(handle: handle, file: CardFile(name: name, size: size ?? 0, date: taken, pixels: pixels), orientation: (1...8).contains(way) ? way : 1)
+        (i.seconds, i.shape) = (inside?.seconds, inside?.shape)
+        return i
     }
 
     /// The length of the file. Some cameras put 0 or 1 MiB in its place, and the length five bytes later (seen by two other
@@ -105,7 +111,8 @@ public final class CameraSession: @unchecked Sendable {
         var doorbell = Doorbell.Ports()
         public init() {}
     }
-    public enum Step: Equatable, Sendable { case waitingToBeCalled, registered, connecting, greeting, waitingForOK, openingGallery, ready }
+    /// `listing`: macOS is going through a card's files, and how many of a hundred it has done; it says nothing of the first half.
+    public enum Step: Hashable, Sendable { case waitingToBeCalled, registered, connecting, greeting, waitingForOK, openingGallery, listing(Int), ready }
 
     public let log: SessionLog
     public let stop: Stop
