@@ -201,6 +201,9 @@ struct Gallery: View {
             if model.rows.isEmpty && model.phase == .ready {
                 Text(Tx.t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if model.shown.isEmpty && !model.listed {               // nothing of the chosen kind yet: it says that it is still looking
+                Text(String(format: Tx.t("listing"), model.told, model.rows.count)).monospacedDigit().foregroundStyle(.secondary).padding(.top, 24)
+            }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
                     ForEach(model.shown) { r in

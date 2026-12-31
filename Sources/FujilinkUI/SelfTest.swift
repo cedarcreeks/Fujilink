@@ -165,12 +165,15 @@ public enum SelfTest {
         m.settings.port = cam.port
         await m.connect()
         var from = Date()
-        // half told of: hiding a kind takes away only what is known to be of it, and nothing can be chosen blindly
+        // half told of: with a kind hidden, what is not known yet takes no place (307 empty ones were seen with a real card), and nothing can be chosen blindly
+        let some = await until(12) { m.told >= 3 }
         m.show(.film, false)
         m.chooseAll()
-        step("a kind is hidden before knowing the whole card", m.shown.count == m.rows.count && !m.listed && m.selection.isEmpty && !m.canChooseAll,
-             ["shown": m.shown.count, "chosen": m.selection.count])
+        let known = m.rows.filter { $0.item != nil && $0.item?.kind != .film }.map(\.id)
+        step("a kind is hidden before knowing the whole card", some && m.shown.map(\.id) == known && known.count < m.rows.count && !m.listed
+             && m.selection.isEmpty && !m.canChooseAll, ["shown": m.shown.count, "known": known.count, "on the card": m.rows.count, "chosen": m.selection.count])
         m.show(.film, true)
+        step("with nothing hidden every file has its place", m.shown.count == m.rows.count && !m.listed)
         let top = m.rows.prefix(12).map(\.id), end = m.rows.suffix(12).map(\.id)
         func here(_ ids: [UInt32]) -> Bool { m.rows.allSatisfy { !ids.contains($0.id) || $0.thumbnail != nil } }
         let first = await until(12) { here(top) }, firstTook = -from.timeIntervalSinceNow
@@ -188,6 +191,37 @@ public enum SelfTest {
         await m.disconnect()
         cam.waitForSilence()
         step("and nothing odd was said to it", cam.politeEnds == 1 && cam.violations.isEmpty, ["violations": cam.violations])
+        cam.shutDown()
+
+        // 7 films among 300: seen alone they are a page of 7, without an empty stretch to scroll through, also from the end of the list
+        cam = SimulatedCamera(files: many.mapValues { f in
+            var f = f
+            if let n = Int(f.name.dropFirst(4).prefix(4)), n % 40 == 0 { f.name = String(format: "DSCF%04d.MP4", n) }
+            return f
+        }, behaviour: .init())!
+        m.settings.port = cam.port
+        await m.connect()
+        let whole = await until(20) { m.listed }
+        func gallery(_ v: NSView?) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v?.subviews.flatMap(gallery) ?? [] }
+        func page() -> (long: Double, seen: Double, at: Double) {
+            guard let g = NSApp.windows.flatMap({ gallery($0.contentView) }).max(by: { $0.frame.height * $0.frame.width < $1.frame.height * $1.frame.width }) else { return (-1, 0, 0) }
+            return (Double(g.documentView?.frame.height ?? -1), Double(g.contentView.bounds.height), Double(g.contentView.bounds.minY))
+        }
+        if let g = NSApp.windows.lazy.compactMap({ scroller($0.contentView) }).first, let d = g.documentView {
+            g.contentView.scroll(to: NSPoint(x: 0, y: d.frame.height - g.contentView.bounds.height))
+            g.reflectScrolledClipView(g.contentView)
+        }
+        _ = await until(1) { false }
+        let allOfThem = page()
+        m.show(.jpeg, false)
+        _ = await until(1) { false }
+        let alone = page()
+        await picture("8b_only_the_films")
+        step("only the films, and no empty page after them", whole && allOfThem.long > 3 * allOfThem.seen && allOfThem.at > 0 && m.shown.count == 7
+             && alone.long > 0 && alone.long <= alone.seen + 1 && abs(alone.at) < 1,
+             ["shown": m.shown.count, "page before": allOfThem.long, "page after": alone.long, "window": alone.seen, "at": alone.at])
+        m.show(.jpeg, true)
+        await m.disconnect()
         cam.shutDown()
 
         // stopping in the middle, and the camera hanging up

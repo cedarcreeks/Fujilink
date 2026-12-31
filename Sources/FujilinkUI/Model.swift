@@ -121,8 +121,9 @@ public final class LinkModel: ObservableObject {
 
     /// The kinds of file that the person has hidden.
     @Published public private(set) var hidden: Set<Item.Kind> = []
-    /// What is seen: everything but the hidden kinds. A file the camera has not told of yet keeps its place until it is known.
-    public var shown: [Row] { hidden.isEmpty ? rows : rows.filter { $0.item.map { !hidden.contains($0.kind) } ?? true } }
+    /// What is seen: everything but the hidden kinds. A file the camera has not told of yet keeps its place when nothing is hidden;
+    /// with a kind hidden it waits until it is known, or a few films would come among hundreds of empty places.
+    public var shown: [Row] { hidden.isEmpty ? rows : rows.filter { $0.item.map { !hidden.contains($0.kind) } ?? false } }
     public func count(_ k: Item.Kind) -> Int { rows.reduce(0) { $0 + ($1.item?.kind == k ? 1 : 0) } }
     /// What is hidden is not chosen either: nothing is copied without being seen.
     public func show(_ k: Item.Kind, _ on: Bool) {
