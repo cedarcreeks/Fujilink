@@ -64,6 +64,100 @@ func returning() async {
         cam.shutDown()
     }
 
+    // it says no to what it had told of, while it is being switched off, and only then leaves: it is waited for all the same
+    for more in [0, 1, 2, 5, 9] {
+        var how = SimulatedCamera.Behaviour()
+        how.deniesAfter = 2 + sample.count * 2 + more  // the first and the last, and then all of them
+        let (cam, m) = await open(how, sample)
+        await m.copy(m.newOnes)
+        check(m.phase == .ready && m.problem == nil && m.returns == 1 && all(m) == expected(sample.values),
+              "denied after \(more) questions: \(m.phase), \(m.problem ?? ""), \(m.returns) returns, \(all(m).count) of \(sample.count) files, \(m.result)")
+        check(cam.violations.isEmpty, "denied after \(more) questions: \(cam.violations)")
+        cam.shutDown()
+    }
+    // the same while it tells of its files: none is missing afterwards
+    for told in [1, 7, 16] {
+        var how = SimulatedCamera.Behaviour()
+        how.deniesAfter = told
+        let cam = SimulatedCamera(files: sample, behaviour: how)!, m = model(cam)
+        await m.connect()
+        let whole = await until(5) { m.returns == 1 && m.listed && m.rows.count == sample.count }
+        check(whole && m.rows.allSatisfy { sample[$0.id]?.name == $0.item?.name }, "denied while listing, after \(told): \(m.phase), \(m.told) told of \(m.rows.count) rows, \(sample.count) files")
+        cam.shutDown()
+    }
+    // one file that it never gives: it is said, and the others are copied
+    do {
+        var how = SimulatedCamera.Behaviour()
+        how.deniesWhole = sample[5]!.name
+        let (cam, m) = await open(how, sample)
+        await m.copy(m.newOnes)
+        check(m.phase == .ready && all(m) == expected(sample.values.filter { $0.name != sample[5]!.name }), "one never given: \(m.phase), \(m.problem ?? ""), \(all(m).count) files")
+        check(m.result.contains { $0.contains(sample[5]!.name) } && cam.visits <= 4, "one never given: \(m.result), \(cam.visits) conversations")
+        cam.shutDown()
+    }
+
+    let renamed0 = Files(uniqueKeysWithValues: sample.map { h, f in
+        (h, .init(name: f.name, date: "20250101T00\(String(format: "%02d", h))00", data: photo, thumbnail: miniature, width: 900, height: 600))
+    })
+    let fewer0 = Files(uniqueKeysWithValues: later(sample, 2).filter { $0.key != 6 && $0.key != 7 }.map { h, f in (h > 7 ? h - 2 : h, f) })
+    // the last card is remembered: the list is whole as soon as one connects, and never says what is not so
+    do {
+        let file = tmp.appendingPathComponent("card-\(UUID().uuidString).json")
+        /// What the window knows before the camera has been asked about anything else, and how many times it was asked.
+        func connect(_ card: Files, _ what: String, whole: Bool = true) async -> (known: Int, wrong: Int, asked: Int) {
+            let cam = SimulatedCamera(files: card, behaviour: .init())!, m = model(cam)
+            m.memory = file
+            await m.connect()
+            let asked = cam.orders.filter { $0.code == 0x1008 }.count
+            let wrong = m.rows.filter { r in r.item.map { $0.name != card[r.id]?.name } ?? false }.count, known = m.told
+            if whole {
+                let listed = await until(10) { m.listed }
+                check(listed && m.rows.count == card.count && m.rows.allSatisfy { $0.item?.name == card[$0.id]?.name }, "\(what): \(m.told) of \(m.rows.count), \(card.count) files")
+            }
+            await m.disconnect()
+            cam.waitForSilence()
+            check(cam.violations.isEmpty, "\(what): \(cam.violations)")
+            cam.shutDown()
+            return (known, wrong, asked)
+        }
+        var r = await connect(sample, "the first time")
+        check(r.known == 0, "the first time: \(r)")
+        r = await connect(sample, "the same card")
+        check(r.known == 12 && r.wrong == 0 && r.asked <= 5, "the same card: \(r)")
+        r = await connect(later(sample, 3), "three photos more")
+        check(r.known == 12 && r.wrong == 0 && r.asked <= 5, "three photos more: \(r)")
+        r = await connect(fewer0, "some deleted")
+        check(r.known == 0, "some deleted: \(r)")
+        r = await connect(renamed0, "another card")
+        check(r.known == 0, "another card: \(r)")
+        // left before it had told of everything
+        try? FileManager.default.removeItem(at: file)
+        _ = await connect(sample, "left at once", whole: false)
+        r = await connect(sample, "after leaving at once")
+        check(r.wrong == 0, "after leaving at once: \(r)")
+        for broken in ["", "{}", "[1,2", "{\"camera\":\"X-T30 II\",\"files\":[{\"name\":3}]}"] {
+            try? Data(broken.utf8).write(to: file)
+            r = await connect(sample, "a broken memory")
+            check(r.known == 0, "a broken memory: \(r)")
+        }
+        // whatever is taken and deleted between two times, nothing wrong is ever shown
+        var dice = Rng(s: 311), card = sample, serial = 0, used = 0
+        for round in 0..<16 {
+            var order = card.sorted { $0.key < $1.key }.map(\.value)
+            if dice.bool() { for _ in 0..<dice.int(1...3) where order.count > 4 { order.remove(at: dice.int(0...(order.count - 1))) } }
+            for _ in 0..<dice.int(0...3) {
+                serial += 1
+                order.insert(.init(name: String(format: "DSCF%04d.JPG", 5000 + serial), date: String(format: "20261231T%02d%02d00", serial / 60, serial % 60), data: photo,
+                                   thumbnail: miniature, width: 900, height: 600), at: 0)
+            }
+            card = Files(uniqueKeysWithValues: order.enumerated().map { (UInt32($0 + 1), $1) })
+            r = await connect(card, "round \(round) of the memory")
+            check(r.wrong == 0, "round \(round) of the memory: \(r)")
+            used += r.known > 0 ? 1 : 0
+        }
+        check(used > 3 && used < 16, "the memory was used in \(used) of 16 rounds")
+    }
+
     // a camera that gives one piece each time: it still ends
     do {
         var how = SimulatedCamera.Behaviour()

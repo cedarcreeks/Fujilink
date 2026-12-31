@@ -83,6 +83,11 @@ public final class LinkModel: ObservableObject {
     /// The place of each file in `rows`, and the first one that may be still to be asked for.
     private var places: [UInt32: Int] = [:]
     private var firstToAsk = 0
+    /// The first one of which the camera may have said nothing yet.
+    private var firstUntold = 0
+    /// Where the last card is remembered; nil for the usual place, if settings are kept.
+    public var memory: URL?
+    private var memoryFile: URL? { memory ?? (keepsSettings ? CardMemory.defaultFile : nil) }
     /// What is on the screen goes first.
     private var onScreen: Set<UInt32> = []
 
@@ -166,16 +171,20 @@ public final class LinkModel: ObservableObject {
         guard phase == .idle else { return }
         route = way
         (problem, result, rows, selection, copying) = (nil, [], [], [], (0, 0, "", 0))
-        (places, firstToAsk, onScreen) = ([:], 0, [])
+        (places, firstToAsk, firstUntold, onScreen) = ([:], 0, 0, [])
         (returns, gaveUp, list, remembered) = (0, false, [], [])
         let log = SessionLog(folder: logFolder)
         self.log = log
         guard let s = another(log, first: true) else { problem = Tx.say(LinkError.unplugged); return }
         (session, phase) = (s, .opening(.connecting))
         do {
+            let old = way == .wifi ? memoryFile.flatMap(CardMemory.init(from:)) : nil
             let (name, handles, all, first) = try await ask(s) { s in
                 try s.open { step in DispatchQueue.main.async { if case .opening = self.phase { self.phase = .opening(step) } } }
-                return (s.cameraName, s.handles, s.onTheCard, s.handles.map { Row(id: $0, item: s.known($0)) })
+                let more = try old.flatMap { try Self.newer(than: $0, on: s) }
+                return (s.cameraName, s.handles, s.onTheCard, s.handles.enumerated().map { n, h in
+                    Row(id: h, item: s.known(h) ?? more.flatMap { old?.item(n - $0, handle: h) })
+                })
             }
             (camera, rows, list, phase, onTheCard) = (name, first, handles, .ready, all)
             // greeted over its Wi-Fi, it does not need the other
@@ -273,6 +282,7 @@ public final class LinkModel: ObservableObject {
                     try await glance(h, s)
                 } else if !summed {
                     summed = true
+                    remember()
                     let kinds = Dictionary(grouping: rows.compactMap(\.item)) { ($0.name as NSString).pathExtension.uppercased() }
                     s.log.write("on the card: " + kinds.map { "\($0.value.count) \($0.key)" }.sorted().joined(separator: ", ")
                         + "; upright: \(rows.filter { [6, 8].contains($0.item?.orientation) }.count)")
@@ -294,6 +304,9 @@ public final class LinkModel: ObservableObject {
     private func next() -> UInt32? {
         // from the top of the screen down
         if let i = onScreen.compactMap({ places[$0] }).filter({ !rows[$0].asked }).min() { return rows[i].id }
+        // then what nobody has told of yet, and last the miniatures of what was remembered
+        while firstUntold < rows.count, rows[firstUntold].item != nil { firstUntold += 1 }
+        if firstUntold < rows.count { return rows[firstUntold].id }
         while firstToAsk < rows.count, rows[firstToAsk].asked { firstToAsk += 1 }
         return firstToAsk < rows.count ? rows[firstToAsk].id : nil
     }
@@ -307,9 +320,11 @@ public final class LinkModel: ObservableObject {
         guard let g else {
             rows.remove(at: i)
             selection.remove(h)
-            firstToAsk = min(firstToAsk, i)
+            (firstToAsk, firstUntold) = (min(firstToAsk, i), min(firstUntold, i))
             return number()
         }
+        // not the one that was remembered here: nobody has chosen this one
+        if let was = rows[i].item, !was.isSame(as: g.item) { selection.remove(h) }
         if let k = remembered.firstIndex(where: g.item.isSame) {
             remembered.remove(at: k)
             selection.insert(h)
@@ -356,7 +371,7 @@ public final class LinkModel: ObservableObject {
                     let old = self.list, known = witnesses()
                     let (name, new, all, same) = try await ask(s) { s in
                         try s.open { step in DispatchQueue.main.async { if case .returning = self.phase { self.phase = .returning(step) } } }
-                        return (s.cameraName, s.handles.map { Row(id: $0, item: s.known($0)) }, s.onTheCard, try Self.recognise(old, known, on: s))
+                        return (s.cameraName, s.handles.map { Row(id: $0, item: s.known($0)) }, s.onTheCard, try Self.recognise(old.count, known, on: s))
                     }
                     returns += 1
                     onTheCard = all
@@ -400,10 +415,26 @@ public final class LinkModel: ObservableObject {
         return [first, known[known.count / 2], last]
     }
 
+    /// How many photos the card has that were not on the one remembered; nil if it is not the same card, or some were deleted.
+    nonisolated private static func newer(than old: CardMemory, on s: PhotoSource) throws -> Int? {
+        let known = (0..<old.count).compactMap { n in old.item(n, handle: 0).map { (place: n, item: $0) } }
+        guard old.isOf(s.cameraName), let first = known.first, let last = known.last, s.handles.count >= old.count else { return nil }
+        let same = try recognise(old.count, [first, known[known.count / 2], last], on: s)
+        s.log.write("remembered: \(known.count) of \(old.count) files, \(same ? "the same card, with \(s.handles.count - old.count) more" : "but this card is another")")
+        return same ? s.handles.count - old.count : nil
+    }
+
+    /// For the next time. Also when it has not told of everything: that much is known.
+    private func remember() {
+        guard route == .wifi, let file = memoryFile, !rows.isEmpty else { return }
+        let m = CardMemory(camera: camera, items: list.map { places[$0].flatMap { rows[$0].item } })
+        do { try m.save(to: file) } catch { log?.write("the card is not remembered: \(error)") }
+    }
+
     /// Whether the card is the one there was, perhaps with more photos: those are the newest, so they come first in the list and
     /// all the others move the same number of places.
-    nonisolated private static func recognise(_ old: [UInt32], _ known: [(place: Int, item: Item)], on s: PhotoSource) throws -> Bool {
-        let more = s.handles.count - old.count
+    nonisolated private static func recognise(_ old: Int, _ known: [(place: Int, item: Item)], on s: PhotoSource) throws -> Bool {
+        let more = s.handles.count - old
         guard more >= 0, !known.isEmpty else { return false }
         for (place, item) in known {
             do { guard try s.info(s.handles[place + more], realSize: false).isSame(as: item) else { return false } } catch let e as LinkError where !e.endsTheConnection { return false }
@@ -414,15 +445,18 @@ public final class LinkModel: ObservableObject {
     /// The rows for the camera's new list, with what was known of each file and what was chosen; if the card is another, from
     /// nothing, and what was chosen is looked for as the camera tells of its files.
     private func arrange(_ new: [Row], _ same: Bool) -> Return {
-        defer { list = new.map(\.id); firstToAsk = 0; onScreen = []; number(); markAlready() }
+        defer { list = new.map(\.id); (firstToAsk, firstUntold) = (0, 0); onScreen = []; number(); markAlready() }
         guard same else {
             remembered += rows.filter { selection.contains($0.id) }.compactMap(\.item)
             (rows, selection) = (new, [])
             return .changed
         }
         let more = new.count - list.count, now = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1, new[$0 + more].id) })
-        rows = new.prefix(more) + rows.map { r in
-            var n = Row(id: now[r.id]!)
+        // what it would not describe is asked about again: it may have been leaving already
+        let old = Dictionary(uniqueKeysWithValues: rows.map { (now[$0.id]!, $0) })
+        rows = new.map { fresh in
+            guard let r = old[fresh.id] else { return fresh }
+            var n = Row(id: fresh.id)
             (n.item, n.thumbnail, n.already, n.asked) = (r.item, r.thumbnail, r.already, r.asked)
             return n
         }
@@ -486,16 +520,20 @@ public final class LinkModel: ObservableObject {
                 // what the camera's thread has said on its way here
                 await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
                 vain = arrived > had ? 0 : vain + 1
-                if vain == 3, let it = item {
+                // it told of this file and now says no: an X-T30 II said so in the middle of a copy (200F, 31-12-2026) and the
+                // files left were not copied. It is taken for leaving; if it is only this file, three times are enough
+                var why = error, denied = false
+                if let e = error as? LinkError, case .answered = e { (why, denied) = (LinkError.closed, true); log?.write("while copying: \(e)") }
+                if vain == 3, let it = item ?? expected {
                     // three cuts at the same byte: it may be this file. The next one, unless the same happened with the last
                     copier.forget(it)
                     given += 1
-                    if given < 2 { failed.append(String(format: Tx.t("e.cuts"), it.name)); next() }
+                    if given < 2 { failed.append(String(format: Tx.t(denied ? "e.denied" : "e.cuts"), it.name)); next() }
                 }
                 let stuck = given >= 2
-                if stuck { finish(); return await end(error) }
+                if stuck || vain > 3 { finish(); return await end(why) }
                 let before = left.compactMap { places[$0].flatMap { rows[$0].item } }
-                switch await comeBack(after: error) {
+                switch await comeBack(after: why) {
                 case .ended:
                     if let item { copier.forget(item) }
                     return finish()
@@ -536,6 +574,7 @@ public final class LinkModel: ObservableObject {
 
     private func end(_ error: Error?) async {
         filler?.cancel()
+        remember()
         phase = .closing
         if let s = session { _ = try? await ask(s) { $0.close() } }
         session = nil

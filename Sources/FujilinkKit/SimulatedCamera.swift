@@ -40,6 +40,11 @@ public final class SimulatedCamera: @unchecked Sendable {
         /// Hangs up after so many pieces; only in the first `hangsUpVisits` conversations, or in all of them (nil).
         public var hangsUpAfterPieces: Int?
         public var hangsUpVisits: Int?
+        /// After so many questions about its files it says «access denied» to all the others, and only hangs up later: what an
+        /// X-T30 II said in the middle of a copy (31-12-2026). Only in the first conversation.
+        public var deniesAfter: Int?
+        /// It tells of this file in its list, and never gives it whole.
+        public var deniesWhole: String?
         /// The file ends here though its length says more.
         public var endsAt: Int?
         /// Answers piece number n with the number of another order.
@@ -183,7 +188,7 @@ public final class SimulatedCamera: @unchecked Sendable {
             break
         }
         var open = false, gallery: UInt16 = 0, remote = false, whole: UInt16 = 0, real: UInt16 = 0, waits = how.waitsForOK
-        var primed: UInt32?, pieces = 0, last: UInt32 = 0
+        var primed: UInt32?, pieces = 0, last: UInt32 = 0, questions = 0
         var busySwitch: [UInt32: Int] = [:]
         while let h = read(fd, 8) {
             if h == Wire.farewell { lock.withLock { goodbyes += 1 }; return }
@@ -208,6 +213,11 @@ public final class SimulatedCamera: @unchecked Sendable {
             }
             if let w = Self.writes[code] { broken("asked to \(w) (\(String(code, radix: 16)))"); say(0x200F); continue }
             if how.state == 3, ![0x1002, 0x1003, 0x1015, 0x1016, 0x1008, 0x101B].contains(code) { broken("\(String(code, radix: 16)) in PC AUTO SAVE"); say(0x2005); continue }
+            if [0x1008, 0x100A, 0x101B].contains(code), let n = how.deniesAfter, visit == 1 {
+                questions += 1
+                if questions > n + 3 { return }
+                if questions > n { say(0x200F); continue }
+            }
             guard open || code == 0x1002 else { broken("\(String(code, radix: 16)) without a session"); say(0x2003); continue }
             switch code {
             case 0x1002: open = true; say()
@@ -260,6 +270,7 @@ public final class SimulatedCamera: @unchecked Sendable {
             case 0x1008:
                 guard gallery != 0, let f = files[p.first ?? 0] else { say(0x2009); continue }
                 if how.refusesRaw, f.name.hasSuffix("RAF") { say(0x200F); continue }
+                if f.name == how.deniesWhole, real == 1 { say(0x200F); continue }
                 primed = p[0]
                 let thinks = real == 1 || whole == 2 ? how.detailsWhole : how.detailsQuick
                 if thinks > 0 { usleep(UInt32(thinks * 1_000_000)) }

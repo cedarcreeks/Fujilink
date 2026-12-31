@@ -45,7 +45,10 @@ and every order the program can build; and one place only in the program writes 
   after checking that the last 511 bytes are the same, and every file is compared with the one that was chosen before copying it. If
   the card is not the same, nothing is copied until the person says so. Three cuts at the same byte, and it goes on to the next file; the
   same with that one, and it stops.
-- It does not knock again after an answer that makes no sense, when the camera refuses, or when nobody presses OK on it.
+- In the middle of a copy, a «no» about a file that the camera had told of is taken for leaving too: goodbye, and it knocks as
+  above. An X-T30 II answered `200F` to the details of the eleventh photo, 28 ms after giving the tenth whole (31-12-2026), in a
+  test in which it was to be switched off at that moment. Three refusals in a row, and it goes on to the next file.
+- It does not knock again after an answer that makes no sense, when the camera refuses anything else, or when nobody presses OK on it.
 
 ## Over Bluetooth: asking for the Wi-Fi
 
@@ -154,4 +157,8 @@ First tests, on 23 December 2026: an X-T30 II with 587 files. It connected, show
   content itself, without its details or with those of a JPEG before it, gets `200F` too, and its miniature `2010`, there is none
   (number 589, two more sessions, galleries 20 and 11; a JPEG asked for in the same way arrives). So this camera keeps its RAFs in this mode,
   and no order here changes it.
+- How long it takes to tell of its files: 111 s for 873, one at a time (31-12-2026). Of them, 87 are the camera's time for the
+  details, some 46 ms each for the first two hundred and some 110 for the others, and 18 the miniatures. So Fujilink remembers the last
+  card, in the Mac's caches: names, dates and sizes in pixels, no pictures. Next time three files say whether it is the same card, as
+  after a cut; if it is, only the new ones are missing, and the miniatures come as they are seen.
 - It gives the Mac a different address each time (192.168.16.2, 192.168.84.2…), with the mask 255.255.0.0.

@@ -54,6 +54,12 @@ public struct Item: Equatable, Sendable, Identifiable {
         orientation = words.hasPrefix(mark) ? Int(words.dropFirst(mark.count)).flatMap { (1...8).contains($0) ? $0 : nil } ?? 1 : 1
     }
 
+    /// A file that the camera told of another day.
+    init(handle: UInt32, remembered f: CardMemory.File) {
+        (self.handle, name, size, taken, fromCard) = (handle, Self.safeName(f.name, handle: handle), nil, f.taken, false)
+        (pixels, orientation) = ((f.width, f.height), (1...8).contains(f.orientation) ? f.orientation : 1)
+    }
+
     /// A file of a card. How the camera was held comes with its miniature.
     init(handle: UInt32, file f: CardFile, orientation: Int = 1) {
         (self.handle, name, size, taken, pixels, self.orientation, fromCard) = (handle, Self.safeName(f.name, handle: handle), f.size, f.date, f.pixels, orientation, true)

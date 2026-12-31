@@ -62,6 +62,8 @@ zone: if the clock is wrong, the places will be too.
 **If the camera leaves in the middle** (it goes to sleep, the Wi-Fi drops, or the cable comes out), Fujilink waits for it and goes on by itself: the photo that
 was arriving continues where it was, and what you had chosen is still chosen, even if you have taken more photos meanwhile.
 
+- The first time, over Wi-Fi, the camera tells of its files one by one: some two minutes for 900. Fujilink remembers the last card (names
+  and dates, on your Mac), so the next time the list and its filters are there at once.
 - While the Mac is on the camera's network it has no internet.
 - For full-size photos, **RESIZE IMAGE FOR SMARTPHONE** must be off on the camera. Fujilink warns when a photo arrives smaller.
 - The first time, macOS asks whether Fujilink may find devices on the local network. It needs a yes.
