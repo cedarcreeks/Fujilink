@@ -12,6 +12,10 @@ export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 swift build > "$TMPDIR/build.log" 2>&1 || { grep -E "error" "$TMPDIR/build.log" | sort -u | head -20; exit 1; }
 if grep -E "\.swift:[0-9]+:[0-9]+: .*warning" "$TMPDIR/build.log" | sort -u | grep .; then echo "warnings"; exit 1; fi
+# GitHub's compiler is Swift 6.1, and it gives up on bytes written out and joined with many «+», which the one here takes well
+if grep -rnE '(= |\+ |return )\[(0x|[0-9])' Sources --include='*.swift' | awk -F' [+] ' 'NF > 4' | grep .; then
+    echo "too much for Swift 6.1: Wire.join(a, b, c) instead of a + b + c"; exit 1
+fi
 BIN="$(swift build --show-bin-path)"
 # Two places write to a socket, each after its own list of what may be said: the orders to the camera, and the three texts with
 # which this Mac answers a camera that looks for it. Any other would go round them.

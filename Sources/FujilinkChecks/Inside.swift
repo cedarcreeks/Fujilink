@@ -10,21 +10,24 @@ private func box(_ k: String, _ d: [UInt8]) -> [UInt8] { be(d.count + 8) + Array
 /// The details that a camera writes in a JPEG, with a miniature inside. `small`: the numbers with the last byte first.
 func details(_ miniature: [UInt8], orientation: Int, width: Int, height: Int, small: Bool) -> [UInt8] {
     func n(_ v: Int, _ c: Int) -> [UInt8] { small ? be(v, c).reversed() : be(v, c) }
-    func tag(_ t: Int, _ type: Int, _ v: Int) -> [UInt8] { n(t, 2) + n(type, 2) + n(1, 4) + (type == 3 ? n(v, 2) + [0, 0] : n(v, 4)) }
+    func tag(_ t: Int, _ type: Int, _ v: Int) -> [UInt8] { Wire.join(n(t, 2), n(type, 2), n(1, 4), type == 3 ? n(v, 2) : n(v, 4), type == 3 ? [0, 0] : []) }
     let main = 8, inner = main + 2 + 24 + 4, second = inner + 2 + 24 + 4, at = second + 2 + 24 + 4
-    let t = Array((small ? "II" : "MM").utf8) + n(42, 2) + n(main, 4)
-        + n(2, 2) + tag(0x0112, 3, orientation) + tag(0x8769, 4, inner) + n(second, 4)
-        + n(2, 2) + tag(0xA002, 4, width) + tag(0xA003, 3, height) + n(0, 4)
-        + n(2, 2) + tag(0x0201, 4, at) + tag(0x0202, 4, miniature.count) + n(0, 4) + miniature
-    return [0xFF, 0xD8, 0xFF, 0xE1] + be(t.count + 8, 2) + Array("Exif".utf8) + [0, 0] + t + [0xFF, 0xDB, 0, 4, 1, 2, 0xFF, 0xD9]
+    let t = Wire.join(Array((small ? "II" : "MM").utf8), n(42, 2), n(main, 4),
+                      n(2, 2), tag(0x0112, 3, orientation), tag(0x8769, 4, inner), n(second, 4),
+                      n(2, 2), tag(0xA002, 4, width), tag(0xA003, 3, height), n(0, 4),
+                      n(2, 2), tag(0x0201, 4, at), tag(0x0202, 4, miniature.count), n(0, 4), miniature)
+    return Wire.join([0xFF, 0xD8, 0xFF, 0xE1], be(t.count + 8, 2), Array("Exif".utf8), [0, 0], t, [0xFF, 0xDB, 0, 4, 1, 2, 0xFF, 0xD9])
 }
 
 func filmInside(_ miniature: [UInt8]?, scale: Int, lasts: Int, long: Bool = false, last: Bool = false, data: Int = 100_000) -> [UInt8] {
     let n = long ? 8 : 4, z = [UInt8](repeating: 0, count: 80)
-    let mvhd = box("mvhd", [long ? 1 : 0, 0, 0, 0] + be(0, n) + be(0, n) + be(scale) + be(lasts, n) + z)
-    let track = { (w: Int, h: Int) in box("trak", box("tkhd", [long ? 1 : 0, 0, 0, 0] + [UInt8](repeating: 0, count: long ? 84 : 72) + be(w << 16) + be(h << 16)) + box("mdia", [UInt8](repeating: 5, count: 9000))) }
-    let own = miniature.map { box("udta", box("free", [1, 2]) + box("MVTG", be(0x28DB) + Array("MVTG".utf8) + be(0, 8) + $0) + be(0)) } ?? []
-    let moov = box("moov", mvhd + track(0, 0) + track(3840, 2160) + own), mdat = box("mdat", [UInt8](repeating: 0x55, count: data))
+    let mvhd = box("mvhd", Wire.join([long ? 1 : 0, 0, 0, 0], be(0, n), be(0, n), be(scale), be(lasts, n), z))
+    func track(_ w: Int, _ h: Int) -> [UInt8] {
+        let head = Wire.join([long ? 1 : 0, 0, 0, 0], [UInt8](repeating: 0, count: long ? 84 : 72), be(w << 16), be(h << 16))
+        return box("trak", box("tkhd", head) + box("mdia", [UInt8](repeating: 5, count: 9000)))
+    }
+    func own(_ m: [UInt8]) -> [UInt8] { box("udta", Wire.join(box("free", [1, 2]), box("MVTG", Wire.join(be(0x28DB), Array("MVTG".utf8), be(0, 8), m)), be(0))) }
+    let moov = box("moov", Wire.join(mvhd, track(0, 0), track(3840, 2160), miniature.map(own) ?? [])), mdat = box("mdat", [UInt8](repeating: 0x55, count: data))
     return box("ftyp", Array("qt  ".utf8)) + (last ? mdat + moov : moov + mdat)
 }
 

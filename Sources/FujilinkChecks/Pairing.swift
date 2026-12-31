@@ -28,7 +28,8 @@ func pairingCore() {
     }
 
     // who it is
-    let shows: [([UInt8], Radio.Kind?)] = [([0xD8, 4, 2] + key, .key(key)), ([0xD8, 4, 2] + key + [1], .key(key)), ([0xD8, 4, 1] + Array("1A2B3".utf8), .bond), ([0xD8, 4, 1], .bond),
+    let shows: [([UInt8], Radio.Kind?)] = [([0xD8, 4, 2] + key, .key(key)), ([0xD8, 4, 2] + key + [1], .key(key)),
+                                           ([0xD8, 4, 1] + Array("1A2B3".utf8), .bond), ([0xD8, 4, 1], .bond),
                                            ([0xD8, 4, 2, 1, 2, 3], nil), ([0xD8, 4], nil), ([], nil), ([0x4C, 0, 2, 1, 2, 3, 4], nil), ([0xD8, 5, 2, 1, 2, 3, 4], nil), ([0xD7, 4, 1, 1, 2, 3, 4], nil), ([0xD8, 4, 3, 1, 2, 3, 4], nil)]
     for (b, k) in shows { check(Radio.kind(b) == k, "\(b) shows \(String(describing: Radio.kind(b)))") }
     for (s, m) in [("1A2BX100VI-1A2B", "X100VI"), ("9F00X-T50-9F00", "X-T50"), ("X100VI", "X100VI"), ("X-T50", "X-T50"), ("", ""), ("-", "-"), ("ABAB-AB", "AB")] {
