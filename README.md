@@ -5,7 +5,10 @@
 [![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
 [![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=2f81f7)](https://github.com/cedarcreeks/Fujilink/releases)
 
-[Pictures, speeds and what it works with](https://cedarcreeks.github.io/Fujilink/) · [en español](https://cedarcreeks.github.io/Fujilink/es/)
+[![Website: cedarcreeks.github.io/Fujilink](https://img.shields.io/badge/website-cedarcreeks.github.io%2FFujilink-8d4f2c?style=for-the-badge)](https://cedarcreeks.github.io/Fujilink/)
+[![Web en español](https://img.shields.io/badge/web-en%20espa%C3%B1ol-8d4f2c?style=for-the-badge)](https://cedarcreeks.github.io/Fujilink/es/)
+
+**[See it on its website](https://cedarcreeks.github.io/Fujilink/)**: a film of it working, pictures, how fast it is and what it works with.
 
 Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi: what XApp does on a phone. And also
 with the camera on its cable or the card in the Mac, RAF files included.
@@ -19,7 +22,7 @@ account and never goes to the internet ([security](SECURITY.md)).
 > gives, and by cable with the RAF files too. What is marked *not tried* below has passed its tests with cameras that are not real, and waits
 > for somebody who has one.
 
-<picture><source srcset="docs/img/choosing_en_dark.webp" media="(prefers-color-scheme: dark)"><img src="docs/img/choosing_en.webp" width="720" alt="The window with the photos on the card, five of them chosen"></picture>
+<a href="https://cedarcreeks.github.io/Fujilink/"><picture><source srcset="docs/img/choosing_en_dark.webp" media="(prefers-color-scheme: dark)"><img src="docs/img/choosing_en.webp" width="720" alt="The window with the photos on the card, five of them chosen"></picture></a>
 
 ## Install
 
