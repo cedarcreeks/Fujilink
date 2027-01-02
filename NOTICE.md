@@ -14,3 +14,9 @@ is copied here:
   and the first, how recent ones pair by Bluetooth, through fujikit's notes.
 - **libfuji**, © 2026 Daniel Cook, <https://github.com/petabyt/libfuji>: the packets, the switches of the session,
   the behaviour of earlier cameras, and how a camera in PC AUTO SAVE looks for a computer.
+
+The photos in the pictures of the page, of the README and of the film (`brand/photos`, cut from the originals) are free ones, under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), from [StockSnap](https://stocksnap.io/license), which does not ask for it to be said:
+[a lake](https://stocksnap.io/photo/mountain-lake-3CWQIJYYGY) by Bonnie Moreland, [a fruit stall](https://stocksnap.io/photo/fruits-vegetables-AA39511B59)
+by Leeroy, [a house](https://stocksnap.io/photo/house-home-RL53N62KXV) by Samuel Zeller and
+[Shibuya at night](https://stocksnap.io/photo/shibuyacrossing-tokyo-1ZJSU7ORAZ) by Negative Space.

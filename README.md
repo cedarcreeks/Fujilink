@@ -5,7 +5,7 @@
 [![verify](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml/badge.svg)](https://github.com/cedarcreeks/Fujilink/actions/workflows/verify.yml)
 [![downloads](https://img.shields.io/github/downloads/cedarcreeks/Fujilink/total?label=downloads&color=2f81f7)](https://github.com/cedarcreeks/Fujilink/releases)
 
-[What it is, in one page](https://cedarcreeks.github.io/Fujilink/) · [en español](https://cedarcreeks.github.io/Fujilink/es/)
+[Pictures, speeds and what it works with](https://cedarcreeks.github.io/Fujilink/) · [en español](https://cedarcreeks.github.io/Fujilink/es/)
 
 Copies photos and films from a Fujifilm camera to a Mac, over the camera's own Wi-Fi: what XApp does on a phone. And also
 with the camera on its cable or the card in the Mac, RAF files included.
@@ -19,7 +19,7 @@ account and never goes to the internet ([security](SECURITY.md)).
 > gives, and by cable with the RAF files too. What is marked *not tried* below has passed its tests with cameras that are not real, and waits
 > for somebody who has one.
 
-<img src="docs/img/window.png" width="720" alt="The window with the photos on the card, five of them chosen">
+<picture><source srcset="docs/img/choosing_en_dark.webp" media="(prefers-color-scheme: dark)"><img src="docs/img/choosing_en.webp" width="720" alt="The window with the photos on the card, five of them chosen"></picture>
 
 ## Install
 
@@ -51,6 +51,8 @@ CONNECTION SETTING or network and USB settings), or put the card in the Mac: a b
 It is the fastest way, it needs no Wi-Fi, and the RAF files come too. **Copy new** knows what had come over Wi-Fi and
 does not bring it again. Nothing is written on the card. A film that macOS cannot open, for instance one cut by an empty
 battery, does not appear: look for it on the card with the Finder.
+
+<picture><source srcset="docs/img/card_en_dark.webp" media="(prefers-color-scheme: dark)"><img src="docs/img/card_en.webp" width="720" alt="The same window by cable: every photo beside its RAF, three RAF files chosen, and two films with their length"></picture>
 
 **Where you took them.** If your phone or watch kept the way you went, press **Add places…** and choose its GPX file: the photos that Fujilink has copied
 to that folder get the place where you were when you took each one. In a JPEG it goes in some empty room that the camera leaves in the photo's notes: the length

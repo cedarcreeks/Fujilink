@@ -1,14 +1,14 @@
 // `FujilinkChecks --film FILE.mp4 [es]`: the short film of the presentation page. It is the real window, driven through the same calls as
-// its buttons against the simulated camera, with made-up photos: nobody's appear.
+// its buttons against the simulated camera, with free photos (NOTICE.md): nobody's own appear.
 import AppKit
 import AVFoundation
-import FujilinkKit
+@testable import FujilinkKit
 import FujilinkUI
 import SwiftUI
 
 @MainActor
 private final class Film {
-    static let size = CGSize(width: 1280, height: 800), rate = 25
+    static let size = CGSize(width: 1280, height: 860), rate = 25
     private let writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor
     private var frames = 0
     let window: NSWindow
@@ -20,7 +20,7 @@ private final class Film {
         try? FileManager.default.removeItem(at: url)
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.size.width, AVVideoHeightKey: Self.size.height,
-                                                                       AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 900_000, AVVideoMaxKeyFrameIntervalKey: 100]])
+                                                                       AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 1_500_000, AVVideoMaxKeyFrameIntervalKey: 100]])
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: Self.size.width, kCVPixelBufferHeightKey as String: Self.size.height])
         writer.add(input)
@@ -62,20 +62,20 @@ private final class Film {
         a.draw(at: .init(x: (Self.size.width - a.size().width) / 2, y: y))
     }
     private func draw(_ c: CGContext) {
-        let paper = NSColor(srgbRed: 0.984, green: 0.969, blue: 0.941, alpha: 1), clay = NSColor(srgbRed: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255, alpha: 1)
-        let ink = NSColor(srgbRed: 0.133, green: 0.114, blue: 0.102, alpha: 1)
-        c.setFillColor(paper.cgColor)
-        c.fill(CGRect(origin: .zero, size: Self.size))
+        let light = NSColor(srgbRed: 1, green: 0.973, blue: 0.933, alpha: 1), clay = NSColor(srgbRed: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255, alpha: 1)
+        // the wood of the icon: it looks the same on the page's light paper and on its dark one
+        let wood = CGGradient(colorsSpace: nil, colors: [CGColor(srgbRed: 0.60, green: 0.36, blue: 0.21, alpha: 1), CGColor(srgbRed: 0.33, green: 0.18, blue: 0.10, alpha: 1)] as CFArray, locations: [0, 1])!
+        c.drawLinearGradient(wood, start: CGPoint(x: 0, y: Self.size.height), end: CGPoint(x: Self.size.width, y: 0), options: [])
         if let (a, b) = card {
-            if let i = NSImage(contentsOf: URL(fileURLWithPath: "brand/icon_1024.png")) { i.draw(in: .init(x: 540, y: 440, width: 200, height: 200)) }
-            text(a, 54, .bold, ink, y: 340)
-            text(b, 28, .medium, clay, y: 280)
+            if let i = NSImage(contentsOf: URL(fileURLWithPath: "brand/icon_1024.png")) { i.draw(in: .init(x: 540, y: 470, width: 200, height: 200)) }
+            text(a, 54, .bold, light, y: 370)
+            text(b, 28, .medium, light, y: 310)
             return
         }
-        text(words, 34, .bold, ink, y: 718)
+        text(words, 36, .bold, light, y: 768)
         guard let v = window.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: r)
-        let box = CGRect(x: 100, y: 36, width: 1080, height: 660), path = CGPath(roundedRect: box, cornerWidth: 14, cornerHeight: 14, transform: nil), scale = box.width / v.bounds.width
+        let box = CGRect(x: 80, y: 44, width: 1120, height: 700), path = CGPath(roundedRect: box, cornerWidth: 14, cornerHeight: 14, transform: nil), scale = box.width / v.bounds.width
         c.saveGState()
         c.setShadow(offset: .init(width: 0, height: -6), blur: 24, color: NSColor.black.withAlphaComponent(0.22).cgColor)
         c.addPath(path); c.setFillColor(.white); c.fillPath()
@@ -98,6 +98,31 @@ private final class Film {
     }
 }
 
+/// The card of the pictures and the film: the photos of brand/photos, free ones (NOTICE.md), as an X-T30 II tells of them over its Wi-Fi: the
+/// newest first, miniatures of 160 points, the upright ones lying down, and no RAF, which it refuses. One of them goes as a film.
+func demoCard() -> [UInt32: SimulatedCamera.File] {
+    func bytes(_ i: CGImage, _ way: Int = 1) -> [UInt8] {
+        let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(to, i, [kCGImageDestinationLossyCompressionQuality: 0.9, kCGImagePropertyOrientation: way] as CFDictionary)
+        CGImageDestinationFinalize(to)
+        return [UInt8](d as Data)
+    }
+    let folder = URL(fileURLWithPath: "brand/photos")
+    let all = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "jpg" }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    var out: [UInt32: SimulatedCamera.File] = [:]
+    for (k, u) in all.enumerated() {
+        guard let d = try? Data(contentsOf: u), let s = CGImageSourceCreateWithData(d as CFData, nil),
+              let photo = CGImageSourceCreateImageAtIndex(s, 0, nil),
+              let small = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary) else { continue }
+        let mini = bytes(small), upright = u.deletingPathExtension().lastPathComponent.hasSuffix("v"), n = 9214 - k, isFilm = k == 5
+        let day = String(format: "202612%02dT%02d%02d00", 30 - k / 6, 19 - k % 6, (53 - k * 7 % 50))
+        out[UInt32(k + 1)] = .init(name: "DSCF\(n).\(isFilm ? "MOV" : "JPG")", date: day, data: isFilm ? SampleCard.film([UInt8](repeating: 7, count: 9_000_000), miniature: mini) : bytes(photo, upright ? 8 : 1),
+                                   thumbnail: mini, width: 900, height: 600, orientation: upright ? 8 : 1)
+    }
+    return out
+}
+
 @MainActor
 func film(_ out: URL, spanish: Bool) async {
     let say = spanish ? ["Las fotos de tu Fujifilm, en el Mac", "1. El Mac, en el wifi de la cámara", "2. Conectar, y OK en la cámara", "3. Elige tus fotos", "4. Cópialas, a tamaño completo", "Sólo lee tus fotos"]
@@ -111,8 +136,7 @@ func film(_ out: URL, spanish: Bool) async {
     NSApp.appearance = NSAppearance(named: .aqua)
     var how = SimulatedCamera.Behaviour()
     (how.waitsForOK, how.pause) = (24, 0.012)
-    // without RAF files: a real X-T30 II refuses them over its Wi-Fi
-    let cam = SimulatedCamera(files: SampleCard.files().filter { !$0.value.name.hasSuffix("RAF") }, behaviour: how)!, m = LinkModel()
+    let cam = SimulatedCamera(files: demoCard(), behaviour: how)!, m = LinkModel()
     (m.keepsSettings, m.logFolder, m.folder) = (false, nil, folder)
     (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", cam.port, 0.2, 0.1)
     guard let f = try? Film(out, LinkView(model: m).tint(Color(.sRGB, red: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255))) else { return check(false, "the film cannot begin") }
@@ -143,39 +167,113 @@ func film(_ out: URL, spanish: Bool) async {
     try? FileManager.default.removeItem(at: folder)
 }
 
-/// `FujilinkChecks --picture FILE.png [es]`: the window of the page and of the README, with five photos chosen. No RAF among them, because an
-/// X-T30 II does not give them over its Wi-Fi. Without 8920 either: its made-up hour is earlier than 8916's, and it looked badly ordered.
+/// The same photos as a card has them (`--write-card FOLDER --photos`): each with its RAF, and two films that last.
+func photoCard(_ folder: URL) {
+    for (k, f) in demoCard().sorted(by: { $0.key < $1.key }).map(\.value).enumerated() {
+        let u = folder.appendingPathComponent(f.name).deletingPathExtension(), photo = CGImageSourceCreateWithData(Data(f.data) as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        var made: [URL] = []
+        if k == 3 || f.name.hasSuffix("MOV") {
+            let all = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "brand/photos"), includingPropertiesForKeys: nil))?.sorted { $0.path < $1.path } ?? []
+            let i = CGImageSourceCreateWithURL(all[k] as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+            made = [u.appendingPathExtension("MOV")]
+            realFilm(made[0], i ?? photo, seconds: k == 3 ? 14 : 42)
+        } else {
+            made = [u.appendingPathExtension("JPG"), u.appendingPathExtension("RAF")]
+            try! Data(f.data).write(to: made[0])
+            // the preview of a camera's RAF has its own miniature inside; without it macOS is asked, and it says nothing of the first ones
+            let preview = details(f.thumbnail, orientation: f.orientation, width: 900, height: 600, small: true)
+            try! Data(SampleCard.raf(preview: preview, sensor: [UInt8](repeating: 9, count: 200_000))).write(to: made[1])
+        }
+        for m in made { try! FileManager.default.setAttributes([.creationDate: Item.date(f.date)!, .modificationDate: Item.date(f.date)!], ofItemAtPath: m.path) }
+    }
+}
+
+/// `FujilinkChecks --pictures FOLDER [es] [dark] [--card NAME]`: the window as the page and the README show it: choosing, waiting for the camera
+/// in the middle of a copy and, with a card mounted by `scripts/card.sh`, the RAF files and the films, with how long they last.
 @MainActor
-func picture(_ out: URL, spanish: Bool) async {
-    let before = UserDefaults.standard.string(forKey: Tx.languageKey)
+func pictures(_ out: URL, spanish: Bool, dark: Bool, card: String?) async {
+    let before = UserDefaults.standard.string(forKey: Tx.languageKey), copies = URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/\(spanish ? "Viaje" : "Trip")")
+    // it is seen in a picture; it goes away with it, and one that was there is not touched
+    guard !FileManager.default.fileExists(atPath: copies.path) else { return check(false, "there is a \(copies.path) already") }
     UserDefaults.standard.set(spanish ? "es" : "en", forKey: Tx.languageKey)
     defer { UserDefaults.standard.set(before, forKey: Tx.languageKey) }
+    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     NSApplication.shared.setActivationPolicy(.accessory)
-    NSApp.appearance = NSAppearance(named: .aqua)
-    let cam = SimulatedCamera(files: SampleCard.files().filter { !$0.value.name.hasSuffix("RAF") && $0.value.name != "DSCF8920.JPG" })!, m = LinkModel()
-    (m.keepsSettings, m.logFolder, m.folder) = (false, nil, URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink"))
-    (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", cam.port, 0.2, 0.1)
-    let size = CGSize(width: 860, height: 540)
-    let w = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-    w.isReleasedWhenClosed = false
-    let v = NSHostingView(rootView: LinkView(model: m).tint(Color(.sRGB, red: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255)))
-    w.contentView = v
-    w.setContentSize(size)
-    w.orderBack(nil)
+    NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    func until(_ seconds: Double, _ what: () -> Bool) async -> Bool {
+        let end = Date() + seconds
+        while !what() { if end.timeIntervalSinceNow < 0 { return false }; try? await Task.sleep(for: .milliseconds(20)) }
+        return true
+    }
+    func window(_ m: LinkModel, _ size: CGSize) -> NSWindow {
+        let w = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: LinkView(model: m).tint(Color(.sRGB, red: 0x92 / 255, green: 0x55 / 255, blue: 0x2F / 255)).background(Color(nsColor: .windowBackgroundColor)))
+        w.setContentSize(size)
+        w.orderBack(nil)
+        return w
+    }
+    func save(_ w: NSWindow, _ name: String) async {
+        try? await Task.sleep(for: .milliseconds(500))
+        guard let v = w.contentView, let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width) * 2, pixelsHigh: Int(v.bounds.height) * 2, bitsPerSample: 8,
+                                                              samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return check(false, "no picture \(name)") }
+        r.size = v.bounds.size
+        v.cacheDisplay(in: v.bounds, to: r)
+        check((try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(name).png"))) != nil, "the picture \(name)")
+    }
+    func model(_ port: UInt16) -> LinkModel {
+        let m = LinkModel()
+        (m.keepsSettings, m.logFolder, m.folder) = (false, nil, URL(fileURLWithPath: SessionLog.home).appendingPathComponent("Pictures/Fujilink"))
+        (m.settings.host, m.settings.port, m.settings.settle, m.settings.pollEvery) = ("127.0.0.1", port, 0.2, 0.1)
+        return m
+    }
+
+    // by Wi-Fi: five chosen
+    var cam = SimulatedCamera(files: demoCard())!, m = model(cam.port), w = window(m, .init(width: 900, height: 560))
     await m.connect()
+    // the miniatures arrive one by one
+    check(await until(10) { m.rows.count == 15 && m.rows.allSatisfy { $0.thumbnail != nil } }, "the miniatures")
     m.selection = Set(m.rows.prefix(5).map(\.id))
-    // the miniatures arrive one by one: it waits for all that are seen
-    let drawn = { m.rows.filter { $0.thumbnail != nil }.count }
-    for _ in 0..<100 where drawn() < min(15, m.rows.count) { try? await Task.sleep(for: .milliseconds(100)) }
-    try? await Task.sleep(for: .milliseconds(500))
-    guard let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
-                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return check(false, "no picture") }
-    r.size = size
-    v.cacheDisplay(in: v.bounds, to: r)
-    check((try? r.representation(using: .png, properties: [:])?.write(to: out)) != nil && m.selection.count == 5 && m.problem == nil, "the picture: \(m.problem ?? "")")
-    print("picture: \(r.pixelsWide) × \(r.pixelsHigh), \(drawn()) miniatures")
+    await save(w, "choosing")
     w.close()
     await m.disconnect()
     cam.shutDown()
+
+    // the camera leaves in the middle
+    var how = SimulatedCamera.Behaviour()
+    (how.hangsUpAfterPieces, how.hangsUpVisits) = (6, 1)
+    cam = SimulatedCamera(files: demoCard(), behaviour: how)!
+    m = model(cam.port)
+    w = window(m, .init(width: 900, height: 560))
+    (m.folder, m.firstWait, m.patience) = (copies, 0.05, 20)
+    var near = true
+    m.onNetwork = { near }
+    await m.connect()
+    _ = await until(10) { m.rows.count == 15 && m.rows.allSatisfy { $0.thumbnail != nil } }
+    near = false
+    let going = Task { await m.copy(m.newOnes) }
+    check(await until(10) { m.phase == .returning(.connecting) }, "the camera does not leave: \(m.phase)")
+    await save(w, "waiting")
+    near = true
+    await going.value
+    check(m.problem == nil && m.newOnes.isEmpty, "it does not go on: \(m.problem ?? "no problem"), \(m.rows.filter { !$0.already }.map { $0.item?.name ?? "?" }), \(m.result)")
+    w.close()
+    await m.disconnect()
+    cam.shutDown()
+    try? FileManager.default.removeItem(at: copies)
+
+    if let card {
+        m = model(9)
+        w = window(m, .init(width: 900, height: 560))
+        m.lookForCards()
+        check(await until(15) { m.connected.contains { $0.name == card } }, "macOS does not tell of the card")
+        if let c = m.connected.first(where: { $0.name == card }) { await m.connect(.cable(c)) }
+        check(await until(25) { !m.rows.isEmpty && m.rows.allSatisfy { $0.thumbnail != nil } }, "the card's miniatures: without one, \(m.rows.filter { $0.thumbnail == nil }.map { $0.item?.name ?? "?" }) of \(m.rows.count)")
+        m.selection = Set(m.rows.filter { $0.item?.kind == .raw }.prefix(3).map(\.id))
+        await save(w, "card")
+        w.close()
+        await m.disconnect()
+    }
 }
 private func contentsOf(_ u: URL) -> Int { ((try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []).filter { !$0.hasPrefix(".") }.count }

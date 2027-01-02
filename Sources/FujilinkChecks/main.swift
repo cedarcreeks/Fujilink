@@ -46,18 +46,25 @@ func finish() -> Never {
     print("checks: \(checks), failures: \(failures)")
     exit(failures == 0 ? 0 : 1)
 }
-/// A second of film that opens: macOS does not tell of one on a card that does not.
-func realFilm(_ u: URL) {
+/// A second of film that opens: macOS does not tell of one on a card that does not. Or so many seconds of a picture.
+func realFilm(_ u: URL, _ image: CGImage? = nil, seconds: Int = 1) {
+    let (wide, high) = image == nil ? (320, 240) : (900, 600)
     let w = try! AVAssetWriter(outputURL: u, fileType: .mov)
-    let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240])
+    let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: wide, AVVideoHeightKey: high])
     let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 240])
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: wide, kCVPixelBufferHeightKey as String: high])
     w.add(i)
     w.startWriting()
     w.startSession(atSourceTime: .zero)
-    for n in 0..<10 {
+    for n in 0..<10 * seconds {
         var b: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, a.pixelBufferPool!, &b)
+        if let image, let b {
+            CVPixelBufferLockBaseAddress(b, [])
+            CGContext(data: CVPixelBufferGetBaseAddress(b), width: wide, height: high, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: wide, height: high))
+            CVPixelBufferUnlockBaseAddress(b, [])
+        }
         while !i.isReadyForMoreMediaData { usleep(1000) }
         a.append(b!, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 10))
     }
@@ -71,6 +78,7 @@ func realFilm(_ u: URL) {
 if let i = CommandLine.arguments.firstIndex(of: "--write-card") {
     let u = URL(fileURLWithPath: CommandLine.arguments[i + 1]).appendingPathComponent("DCIM/100_FUJI")
     try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    if CommandLine.arguments.contains("--photos") { photoCard(u); exit(0) }
     for f in SampleCard.files().values {
         if f.name.hasSuffix("MOV") { realFilm(u.appendingPathComponent(f.name)) } else { try! Data(f.data).write(to: u.appendingPathComponent(f.name)) }
         try! FileManager.default.setAttributes([.creationDate: Item.date(f.date)!, .modificationDate: Item.date(f.date)!], ofItemAtPath: u.appendingPathComponent(f.name).path)
@@ -92,8 +100,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--film"), let f = CommandLine.a
     inTheWindow { await film(URL(fileURLWithPath: f), spanish: CommandLine.arguments.contains("es")) }
     finish()
 }
-if let i = CommandLine.arguments.firstIndex(of: "--picture"), let f = CommandLine.arguments.dropFirst(i + 1).first {
-    inTheWindow { await picture(URL(fileURLWithPath: f), spanish: CommandLine.arguments.contains("es")) }
+if let i = CommandLine.arguments.firstIndex(of: "--pictures"), let f = CommandLine.arguments.dropFirst(i + 1).first {
+    let a = CommandLine.arguments, name = a.firstIndex(of: "--card").flatMap { a.dropFirst($0 + 1).first }
+    inTheWindow { await pictures(URL(fileURLWithPath: f), spanish: a.contains("es"), dark: a.contains("dark"), card: name) }
     finish()
 }
 if only == "returning" { inTheWindow(returning); finish() }

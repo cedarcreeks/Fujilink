@@ -4,7 +4,7 @@ import re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PICTURES = re.compile(r"\.(jpe?g|raf|png|heic|tiff?|mov|mp4|icns|pdf)$", re.I)
+PICTURES = re.compile(r"\.(jpe?g|raf|png|heic|webp|tiff?|mov|mp4|icns|pdf)$", re.I)
 WHERE = re.compile(r"^(brand|docs/img)/")
 SAYS = [("a person's folder", re.compile(rb"/(?:Users|home)/[a-z][\w.-]+", re.I)),
         ("an address", re.compile(rb"[\w.+-]+@(?!users\.noreply\.github\.com)[\w-]+\.(?:com|es|org|net|io|me)\b", re.I)),
